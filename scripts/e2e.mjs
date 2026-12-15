@@ -334,6 +334,27 @@ try {
     await c5.close(); await c6.close();
   }
 
+  /* ---------- 8b. Daily stats ---------- */
+  {
+    const { ctx: cd, page: pd } = await newPage();
+    await pd.goto(URL); await pd.waitForSelector('[data-testid=daily-stats]');
+    await pd.fill('[data-testid=ds-bed]', '23:30'); await pd.fill('[data-testid=ds-wake]', '07:45');
+    await pd.waitForTimeout(300);
+    check('Bed 11:30 PM → woke 7:45 AM computes 8.25 h sleep', (await pd.inputValue('[data-testid=ds-hours]')) === '8.25');
+    await pd.click('[data-testid=water-16]'); await pd.click('[data-testid=water-16]'); await pd.waitForTimeout(200);
+    check('Two +16 oz taps = 32 oz water', /^32/.test(await text(pd, '[data-testid=ds-water]')));
+    await pd.fill('[data-testid=ds-steps]', '9000'); await pd.press('[data-testid=ds-steps]', 'Enter'); await pd.waitForTimeout(200);
+    await pd.reload(); await pd.waitForSelector('[data-testid=daily-stats]');
+    const dd = (await dump(pd)).checkins.find((x) => x.id === TODAY);
+    check('Daily stats persist after reload', dd?.sleepHours === 8.25 && dd?.waterOz === 32 && dd?.steps === 9000 && dd?.bedTime === '23:30');
+    await tab(pd, 'progress');
+    check('Progress shows daily averages', /8\.3|8\.25/.test(await text(pd, '[data-testid=avg-sleepHours]')) && /9,000/.test(await text(pd, '[data-testid=avg-steps]')));
+    await pd.screenshot({ path: `${SHOTS}/09-daily-progress.png`, fullPage: true });
+    await tab(pd, 'today'); await pd.locator('[data-testid=daily-stats]').screenshot({ path: `${SHOTS}/09-daily-stats.png` });
+    check('No horizontal scrolling with daily stats', await noHScroll(pd));
+    await cd.close();
+  }
+
   /* ---------- 9. Tabs, layout, dead buttons ---------- */
   {
     const { ctx: c7, page: p7 } = await newPage();

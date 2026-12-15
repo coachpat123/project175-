@@ -10,7 +10,7 @@ export function emptyCheckin(date: ISODate): CheckIn {
 
 /** Save one or more check-in fields independently (merges with the latest stored record). */
 export function saveCheckin(c: Ctx, date: ISODate, patch: Partial<CheckIn>, toast?: string) {
-  const cur = c.data.checkins.find((x) => x.id === date) ?? emptyCheckin(date);
+  const cur = c.latest().checkins.find((x) => x.id === date) ?? emptyCheckin(date);
   return c.commit([{ store: 'checkins', put: { ...cur, ...patch, id: date, updatedAt: Date.now() } }], { toast, undo: !!toast });
 }
 

@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useApp } from '../store';
 import { Btn, Card, Icon, IconBtn, NumInput, TextInput, Scale, Bar, Empty, fmt, parseNum, copyText, Toggle, cx } from './kit';
 import { addDays, fmtDate, fmtClock, weekday, diffDays } from '../lib/dates';
-import { dayTotals, remaining, latestWeight, trailingAverage, weighIns, planFor, type Macro } from '../lib/calc';
+import { dayTotals, remaining, latestWeight, trailingAverage, weighIns, planFor, sleepFromTimes, type Macro } from '../lib/calc';
+import type { CheckIn } from '../lib/types';
 import { saveCheckin, startSession, activeSession, logRecipe } from '../actions';
 import { todaySummary } from '../lib/summary';
 import { EntrySheet } from './Eat';
@@ -239,24 +240,56 @@ function Supplements() {
   );
 }
 
-function CheckIn() {
+function DailyStats() {
   const c = useApp();
   const d = c.activeDate;
   const ck = c.data.checkins.find((x) => x.id === d);
-  const [open, setOpen] = useState(false);
-  const filled = ck ? [ck.sleepHours, ck.napMin, ck.energy, ck.appetite].filter((x) => x != null).length + (ck.notes ? 1 : 0) + (ck.discomfort ? 1 : 0) : 0;
+  const [more, setMore] = useState(false);
+  const save = (patch: Partial<CheckIn>, toast?: string) => saveCheckin(c, d, patch, toast);
+  const setTime = (k: 'bedTime' | 'wakeTime', v: string) => {
+    const bed = k === 'bedTime' ? v : ck?.bedTime, wake = k === 'wakeTime' ? v : ck?.wakeTime;
+    const hrs = sleepFromTimes(bed, wake);
+    save({ [k]: v || null, ...(hrs != null ? { sleepHours: hrs } : {}) } as Partial<CheckIn>);
+  };
+  const water = ck?.waterOz ?? 0;
+  const scale = (label: string, k: 'energy' | 'mood' | 'stress' | 'soreness' | 'appetite' | 'sleepQuality', hint?: string) => (
+    <div className="field span2"><span className="field-l">{label}{hint && <small className="muted"> · {hint}</small>}</span>
+      <Scale label={label} value={ck?.[k] ?? null} onSave={(n) => save({ [k]: n } as Partial<CheckIn>)} /></div>
+  );
   return (
-    <Card title="Check-in" action={<Btn small kind="ghost" onClick={() => setOpen(!open)} testid="checkin-toggle">{open ? 'Done' : filled ? `${filled} logged` : 'Add'}</Btn>}>
-      {open ? (
-        <div className="grid2">
-          <label className="field"><span className="field-l">Sleep last night (h)</span><NumInput label="Sleep hours" value={ck?.sleepHours ?? null} onSave={(n) => saveCheckin(c, d, { sleepHours: n })} testid="ci-sleep" /></label>
-          <label className="field"><span className="field-l">Nap (min)</span><NumInput label="Nap minutes" decimal={false} value={ck?.napMin ?? null} onSave={(n) => saveCheckin(c, d, { napMin: n })} /></label>
-          <div className="field span2"><span className="field-l">Energy</span><Scale label="Energy" value={ck?.energy ?? null} onSave={(n) => saveCheckin(c, d, { energy: n })} /></div>
-          <div className="field span2"><span className="field-l">Appetite</span><Scale label="Appetite" value={ck?.appetite ?? null} onSave={(n) => saveCheckin(c, d, { appetite: n })} /></div>
-          <label className="field span2"><span className="field-l">Discomfort</span><TextInput label="Discomfort" value={ck?.discomfort ?? ''} placeholder="e.g. left wrist sore" onSave={(s) => saveCheckin(c, d, { discomfort: s })} /></label>
-          <label className="field span2"><span className="field-l">Notes</span><TextInput multiline label="Notes" value={ck?.notes ?? ''} onSave={(s) => saveCheckin(c, d, { notes: s })} /></label>
-        </div>
-      ) : <p className="muted small">Sleep {ck?.sleepHours ?? '—'} h · Energy {ck?.energy ?? '—'} · Appetite {ck?.appetite ?? '—'}. Every field is optional and saves on its own.</p>}
+    <Card title="Daily stats" testid="daily-stats">
+      <p className="sect">Sleep · last night</p>
+      <div className="grid3">
+        <label className="field"><span className="field-l">Bed</span><input className="inp" type="time" aria-label="Bed time" value={ck?.bedTime ?? ''} data-testid="ds-bed"
+          onChange={(e: { target: HTMLInputElement }) => setTime('bedTime', e.target.value)} /></label>
+        <label className="field"><span className="field-l">Woke</span><input className="inp" type="time" aria-label="Wake time" value={ck?.wakeTime ?? ''} data-testid="ds-wake"
+          onChange={(e: { target: HTMLInputElement }) => setTime('wakeTime', e.target.value)} /></label>
+        <label className="field"><span className="field-l">Hours</span><NumInput label="Sleep hours" value={ck?.sleepHours ?? null} onSave={(n) => save({ sleepHours: n })} testid="ds-hours" /></label>
+      </div>
+      <div className="grid2">
+        {scale('Sleep quality', 'sleepQuality')}
+        <label className="field"><span className="field-l">Nap (min)</span><NumInput label="Nap minutes" decimal={false} value={ck?.napMin ?? null} onSave={(n) => save({ napMin: n })} /></label>
+        <label className="field"><span className="field-l">Steps</span><NumInput label="Steps" decimal={false} value={ck?.steps ?? null} onSave={(n) => save({ steps: n == null ? null : Math.round(n) })} testid="ds-steps" /></label>
+      </div>
+      <p className="sect">Water</p>
+      <div className="water">
+        <b data-testid="ds-water">{fmt(water)}<small> oz</small></b>
+        {[8, 16, 24].map((oz) => <Btn key={oz} small onClick={() => save({ waterOz: (c.latest().checkins.find((x) => x.id === d)?.waterOz ?? 0) + oz }, `+${oz} oz water`)} testid={`water-${oz}`}>+{oz}</Btn>)}
+        <NumInput label="Water ounces" className="w5" value={ck?.waterOz ?? null} onSave={(n) => save({ waterOz: n })} />
+      </div>
+      <div className="grid2">
+        {scale('Energy', 'energy')}
+        {more && <>
+          {scale('Mood', 'mood')}
+          {scale('Stress', 'stress', '10 = most stressed')}
+          {scale('Soreness', 'soreness', '10 = most sore')}
+          {scale('Appetite', 'appetite')}
+          <label className="field span2"><span className="field-l">Discomfort</span><TextInput label="Discomfort" value={ck?.discomfort ?? ''} placeholder="e.g. left wrist sore" onSave={(t) => save({ discomfort: t })} /></label>
+          <label className="field span2"><span className="field-l">Notes</span><TextInput multiline label="Notes" value={ck?.notes ?? ''} onSave={(t) => save({ notes: t })} /></label>
+        </>}
+      </div>
+      <Btn small kind="ghost" onClick={() => setMore(!more)} testid="ds-more">{more ? 'Fewer fields' : 'Mood, stress, soreness, appetite, notes'}</Btn>
+      <p className="muted small">Everything is optional and saves as you go. Sleep counts toward the day you woke up.</p>
     </Card>
   );
 }
@@ -291,7 +324,7 @@ export function Today() {
       <QuickFavorites />
       <RecentMeals />
       <Supplements />
-      <CheckIn />
+      <DailyStats />
       <Btn kind="ghost" block onClick={copy} testid="copy-today"><Icon name="copy" /> Copy today</Btn>
     </div>
   );

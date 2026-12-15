@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useApp, uid } from '../store';
 import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, cx, Toggle } from './kit';
 import { addDays, fmtDate, weekStart, diffDays, range } from '../lib/dates';
-import { weighIns, trailingAverage, weeklyReview, previewGoalChange, carbsFor, weekStats, planFor, goalOn } from '../lib/calc';
+import { weighIns, trailingAverage, weeklyReview, previewGoalChange, carbsFor, weekStats, planFor, goalOn, metricAverage, type DailyMetric } from '../lib/calc';
 import { newGoal } from '../actions';
 import { weeklySummary, weekRangeLabel } from '../lib/summary';
 import { CopyPreview } from './Today';
@@ -140,6 +140,37 @@ function WeeklyCopy() {
   return <div><Toggle checked={sym} onChange={setSym} label="Include flagged symptoms" /><CopyPreview text={weeklySummary(c.data, c.today, sym)} /></div>;
 }
 
+const METRICS: { v: DailyMetric; l: string; unit: string; d: number }[] = [
+  { v: 'sleepHours', l: 'Sleep', unit: 'h', d: 1 }, { v: 'sleepQuality', l: 'Sleep quality', unit: '/10', d: 1 },
+  { v: 'waterOz', l: 'Water', unit: 'oz', d: 0 }, { v: 'steps', l: 'Steps', unit: '', d: 0 },
+  { v: 'energy', l: 'Energy', unit: '/10', d: 1 }, { v: 'mood', l: 'Mood', unit: '/10', d: 1 },
+  { v: 'stress', l: 'Stress', unit: '/10', d: 1 }, { v: 'soreness', l: 'Soreness', unit: '/10', d: 1 },
+];
+
+function DailySection({ start }: { start: string | null }) {
+  const c = useApp();
+  const [m, setM] = useState<DailyMetric>('sleepHours');
+  const meta = METRICS.find((x) => x.v === m)!;
+  const pts = c.data.checkins.filter((x) => (!start || x.id >= start) && x.id <= c.today && x[m] != null).sort((a, b) => (a.id < b.id ? -1 : 1)).map((x) => ({ x: x.id, y: x[m] as number }));
+  const days = start ? diffDays(c.today, start) + 1 : pts.length ? diffDays(c.today, pts[0].x) + 1 : 0;
+  return (
+    <Card title="Daily stats" testid="daily-progress">
+      <div className="stats3 stats4">
+        {(['sleepHours', 'waterOz', 'steps', 'energy'] as DailyMetric[]).map((k) => {
+          const mm = METRICS.find((x) => x.v === k)!; const a = metricAverage(c.data.checkins, k, start, c.today);
+          return <button key={k} type="button" className={cx('statbtn', m === k && 'on')} onClick={() => setM(k)} data-testid={`avg-${k}`}>
+            <span className="k">{mm.l}</span><b>{a.avg == null ? '—' : fmt(a.avg, mm.d)}</b><small>{mm.unit} avg · {a.n}d</small></button>;
+        })}
+      </div>
+      <select className="inp" aria-label="Metric" value={m} onChange={(e: { target: HTMLSelectElement }) => setM(e.target.value as DailyMetric)}>
+        {METRICS.map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
+      </select>
+      <LineChart label={`${meta.l} by day`} yUnit={meta.unit} series={[{ pts, kind: 'line', cls: 's-avg' }, { pts, kind: 'dot', cls: 's-raw' }]} />
+      <p className="muted small">{meta.l}: logged {pts.length} of {days} days. Averages use logged days only.</p>
+    </Card>
+  );
+}
+
 function LiftSection({ start }: { start: string | null }) {
   const c = useApp();
   const used = [...new Set(c.data.sets.map((s) => s.exerciseId))];
@@ -271,6 +302,7 @@ export function Progress() {
       <Seg label="Range" value={r} onChange={setR} options={[{ v: '1', l: '1 wk' }, { v: '4', l: '4 wk' }, { v: '12', l: '12 wk' }, { v: 'all', l: 'All' }]} />
       <WeightSection start={start} />
       <ReviewCard />
+      <DailySection start={start} />
       <LiftSection start={start} />
       <Consistency />
       <BodySection />

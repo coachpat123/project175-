@@ -26,8 +26,11 @@ export function todaySummary(d: AppData, date: ISODate): string {
     if (s.run) lines.push(`  - ${s.run.kind}: ${s.run.minutes ?? '—'} min, ${s.run.distance ?? '—'} mi, effort ${s.run.effort ?? '—'}/10`);
   }
   if (c) {
-    if (c.sleepHours != null) lines.push(`Sleep: ${c.sleepHours} h${c.napMin ? ` + ${c.napMin} min nap` : ''}`);
-    if (c.energy != null || c.appetite != null) lines.push(`Energy ${c.energy ?? '—'}/10 · Appetite ${c.appetite ?? '—'}/10`);
+    if (c.sleepHours != null) lines.push(`Sleep: ${c.sleepHours} h${c.bedTime && c.wakeTime ? ` (${c.bedTime}–${c.wakeTime})` : ''}${c.sleepQuality != null ? `, quality ${c.sleepQuality}/10` : ''}${c.napMin ? ` + ${c.napMin} min nap` : ''}`);
+    if (c.waterOz != null || c.steps != null) lines.push(`Water ${c.waterOz ?? '—'} oz · Steps ${c.steps ?? '—'}`);
+    const sc = ([['Energy', c.energy], ['Mood', c.mood], ['Stress', c.stress], ['Soreness', c.soreness], ['Appetite', c.appetite]] as [string, number | null | undefined][]).filter(([, v]) => v != null);
+    if (sc.length) lines.push(sc.map(([k, v]) => `${k} ${v}/10`).join(' · '));
+    if (c.discomfort) lines.push(`Discomfort: ${c.discomfort}`);
     if (c.notes) lines.push(`Notes: ${c.notes}`);
   }
   return lines.join('\n');
@@ -41,7 +44,7 @@ export function weeklySummary(d: AppData, today: ISODate, includeSymptoms: boole
   lines.push(`Average weight: ${r1(L.meanWeight)} lb (previous ${r1(P.meanWeight)} lb) · change ${rv.change == null ? 'n/a' : (rv.change >= 0 ? '+' : '') + rv.change.toFixed(2) + ' lb'}`);
   lines.push(`Average intake on complete days: ${L.avgKcal == null ? '—' : Math.round(L.avgKcal)} kcal, protein ${r1(L.avgProtein)} g`);
   if (rv.goal) lines.push(`Targets: ${rv.goal.kcal} kcal, P ${rv.goal.protein} g, C ${rv.goal.carbs} g, F ${rv.goal.fat} g; pace ${rv.goal.weeklyGainMin}–${rv.goal.weeklyGainMax} lb/week`);
-  lines.push(`Sleep: ${L.avgSleep == null ? '—' : r1(L.avgSleep) + ' h avg'}`);
+  lines.push(`Sleep: ${L.avgSleep == null ? '—' : r1(L.avgSleep) + ' h avg'}${L.avgSleepQuality != null ? `, quality ${r1(L.avgSleepQuality)}/10` : ''} · Water ${L.avgWater == null ? '—' : Math.round(L.avgWater) + ' oz/day'} · Steps ${L.avgSteps == null ? '—' : Math.round(L.avgSteps).toLocaleString('en-US') + '/day'} · Energy ${r1(L.avgEnergy)}/10 (averages of logged days)`);
   lines.push(`Training: ${L.completedLifts}/${L.scheduledLifts} scheduled lifts completed, ${L.skipped} skipped, ${L.workingSets} working sets`);
   for (const id of ['ex-bench', 'ex-incline-db', 'ex-incline-bb', 'ex-preacher', 'ex-ez-curl', 'ex-incline-curl', 'ex-hammer', 'ex-bayesian']) {
     const ex = d.exercises.find((e) => e.id === id); if (!ex) continue;

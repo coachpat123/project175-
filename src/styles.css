@@ -270,3 +270,12 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .fatal { padding: 40px 24px; max-width: 480px; margin: 0 auto; color: #f4f5f7; font-family: system-ui, sans-serif; }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+.water { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.water > b { font-size: 1.75rem; font-weight: 750; margin-right: auto; min-width: 84px; }
+.water > b small { font-size: .9rem; color: var(--tx2); font-weight: 600; }
+.stats4 { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.statbtn { border: 1px solid var(--line); background: var(--bg2); border-radius: 12px; padding: 8px 6px; display: flex; flex-direction: column; align-items: flex-start; min-height: 64px; cursor: pointer; text-align: left; min-width: 0; }
+.statbtn.on { border-color: var(--ac); background: var(--ac-soft); }
+.statbtn b { font-size: 1.125rem; } .statbtn small { color: var(--tx3); font-size: .6875rem; } .statbtn .k { font-size: .625rem; }
+@media (max-width: 560px) { .scale { grid-template-columns: repeat(5, 1fr); } }

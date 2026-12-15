@@ -77,6 +77,25 @@ export function latestWeight(checkins: CheckIn[]): { date: ISODate; weight: numb
   return w.length ? w[w.length - 1] : null;
 }
 
+/* ---------------- Daily stats ---------------- */
+
+/** Hours slept from bed and wake clock times ('HH:MM'); crosses midnight. Null if either is missing or invalid. */
+export function sleepFromTimes(bed: string | null | undefined, wake: string | null | undefined): number | null {
+  const m = (t: string | null | undefined) => { const x = /^(\d{1,2}):(\d{2})$/.exec(t ?? ''); return x ? Number(x[1]) * 60 + Number(x[2]) : null; };
+  const b = m(bed), w = m(wake);
+  if (b == null || w == null) return null;
+  const mins = (w - b + 1440) % 1440;
+  return mins === 0 ? null : Math.round((mins / 60) * 100) / 100;
+}
+
+export type DailyMetric = 'sleepHours' | 'sleepQuality' | 'waterOz' | 'steps' | 'energy' | 'mood' | 'stress' | 'soreness' | 'appetite';
+
+/** Average of a daily metric over a date range, using logged days only (missing days are never zero). */
+export function metricAverage(checkins: CheckIn[], key: DailyMetric, start: ISODate | null, end: ISODate): { avg: number | null; n: number } {
+  const vals = checkins.filter((c) => (!start || c.id >= start) && c.id <= end).map((c) => c[key]).filter((v): v is number => v != null);
+  return { avg: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null, n: vals.length };
+}
+
 /* ---------------- Progression ---------------- */
 
 export interface ProgressionInput {
@@ -174,6 +193,7 @@ export interface WeekStats {
   weighIns: number; meanWeight: number | null;
   completeFoodDays: number; avgKcal: number | null; avgProtein: number | null;
   sleepNights: number; avgSleep: number | null;
+  avgSleepQuality: number | null; avgWater: number | null; avgSteps: number | null; avgEnergy: number | null;
   scheduledLifts: number; completedLifts: number; skipped: number; workingSets: number;
   eligible: boolean;
 }
@@ -200,6 +220,8 @@ export function weekStats(d: AppData, start: ISODate, minWeighIns: number, minFo
     completeFoodDays: complete.length, avgKcal: mean(totals.map((t) => t.kcal)),
     avgProtein: protKnown.length ? mean(protKnown.map((t) => t.protein)) : null,
     sleepNights: sleep.length, avgSleep: mean(sleep),
+    avgSleepQuality: metricAverage(ck, 'sleepQuality', null, end).avg, avgWater: metricAverage(ck, 'waterOz', null, end).avg,
+    avgSteps: metricAverage(ck, 'steps', null, end).avg, avgEnergy: metricAverage(ck, 'energy', null, end).avg,
     scheduledLifts: scheduled, completedLifts: completed, skipped, workingSets,
     eligible: w.length >= minWeighIns && complete.length >= minFood,
   };

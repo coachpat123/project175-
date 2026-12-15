@@ -5,7 +5,7 @@ import { PROFILE_SEED } from '../src/lib/profile-seed';
 import { emptyData, type AppData, type MealEntry, type CheckIn, type Goal } from '../src/lib/types';
 import {
   progression, dayTotals, scaleRecipe, remaining, carbsFor, weeklyReview, previewGoalChange, trailingAverage,
-  shoppingList, planFor, goalOn, previousSets,
+  shoppingList, planFor, goalOn, previousSets, sleepFromTimes, metricAverage,
 } from '../src/lib/calc';
 import { lateNightChoice, localDate, addDays, weekStart, weekday } from '../src/lib/dates';
 import { buildBackup, validateBackup, csvExports } from '../src/lib/backup';
@@ -213,4 +213,12 @@ test('everyday foods are seeded with stable ids, ordered first, and unknown valu
   assert.equal(pw.protein, 20);
   const ck = d.recipeVersions.find((v) => v.recipeId === 'rc-healthy-cookie')!;
   assert.equal(ck.kcal, null);
+});
+
+test('sleep from bed/wake times crosses midnight; daily averages skip missing days', () => {
+  assert.equal(sleepFromTimes('23:30', '07:45'), 8.25);
+  assert.equal(sleepFromTimes('01:15', '09:00'), 7.75);
+  assert.equal(sleepFromTimes('23:30', null), null);
+  const cks = [{ ...ck('2026-12-01', null), steps: 8000 }, { ...ck('2026-12-02', null) }, { ...ck('2026-12-03', null), steps: 10000 }];
+  assert.deepEqual(metricAverage(cks, 'steps', null, '2026-12-31'), { avg: 9000, n: 2 });
 });

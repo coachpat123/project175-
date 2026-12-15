@@ -224,6 +224,14 @@ export interface CheckIn {
   id: ISODate;
   weight: number | null;
   sleepHours: number | null; // night ending on this (wake) date
+  bedTime?: string | null; // 'HH:MM' went to bed (previous evening)
+  wakeTime?: string | null; // 'HH:MM' woke up on this date
+  sleepQuality?: number | null; // 1-10
+  waterOz?: number | null;
+  steps?: number | null;
+  mood?: number | null; // 1-10
+  stress?: number | null; // 1-10
+  soreness?: number | null; // 1-10
   napMin: number | null;
   energy: number | null;
   appetite: number | null;

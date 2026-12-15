@@ -76,8 +76,8 @@ const csv = (header: string[], rows: unknown[][]) => [header.join(','), ...rows.
 export function csvExports(d: AppData): Record<string, string> {
   const exName = new Map(d.exercises.map((e) => [e.id, e.name]));
   return {
-    'checkins.csv': csv(['date', 'weight_lb', 'sleep_h', 'nap_min', 'energy', 'appetite', 'discomfort', 'notes', 'food_complete'],
-      [...d.checkins].sort((a, b) => (a.id < b.id ? -1 : 1)).map((c) => [c.id, c.weight, c.sleepHours, c.napMin, c.energy, c.appetite, c.discomfort, c.notes, c.foodComplete])),
+    'checkins.csv': csv(['date', 'weight_lb', 'bed_time', 'wake_time', 'sleep_h', 'sleep_quality', 'nap_min', 'water_oz', 'steps', 'energy', 'mood', 'stress', 'soreness', 'appetite', 'discomfort', 'notes', 'food_complete'],
+      [...d.checkins].sort((a, b) => (a.id < b.id ? -1 : 1)).map((c) => [c.id, c.weight, c.bedTime, c.wakeTime, c.sleepHours, c.sleepQuality, c.napMin, c.waterOz, c.steps, c.energy, c.mood, c.stress, c.soreness, c.appetite, c.discomfort, c.notes, c.foodComplete])),
     'meals.csv': csv(['date', 'time', 'name', 'amount', 'kcal', 'protein_g', 'carbs_g', 'fat_g'],
       [...d.meals].sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1)).map((m) => [m.date, m.time, m.name, m.amount, m.kcal, m.protein, m.carbs, m.fat])),
     'sets.csv': csv(['date', 'exercise', 'set', 'side', 'weight_lb', 'reps', 'rir', 'warmup'],
