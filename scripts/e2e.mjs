@@ -70,11 +70,11 @@ try {
   await page.screenshot({ path: `${SHOTS}/01-today-fresh.png` });
   // Upgrade path: a device seeded before the everyday foods existed gets them once, without duplicates.
   await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => { const tx = r.result.transaction(['meta', 'recipes'], 'readwrite');
-    tx.objectStore('meta').delete('seedFoods2'); for (const id of ['rc-egg-potato-taco', 'rc-twix']) tx.objectStore('recipes').delete(id); tx.oncomplete = () => { r.result.close(); res(); }; }; }));
+    tx.objectStore('meta').delete('seedFoods2'); tx.objectStore('meta').delete('seedFoods3'); for (const id of ['rc-egg-potato-taco', 'rc-twix', 'rc-canes-box-combo']) tx.objectStore('recipes').delete(id); tx.oncomplete = () => { r.result.close(); res(); }; }; }));
   await page.reload(); await page.waitForSelector('[data-testid=page-today]');
   await page.reload(); await page.waitForSelector('[data-testid=page-today]');
   db = await dump(page);
-  check('Everyday foods added once on existing devices', db.recipes.filter((r) => r.id === 'rc-egg-potato-taco').length === 1 && db.recipes.length === rcCount && await page.locator('[data-testid=fav-rc-egg-potato-taco]').isVisible());
+  check('Everyday foods added once on existing devices', db.recipes.filter((r) => r.id === 'rc-egg-potato-taco').length === 1 && db.recipes.filter((r) => r.id === 'rc-canes-box-combo').length === 1 && db.recipes.length === rcCount && await page.locator('[data-testid=fav-rc-egg-potato-taco]').isVisible());
 
   /* ---------- 2. Weigh-in under 10 s, then correct ---------- */
   const t0 = Date.now();

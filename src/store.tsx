@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from './lib/db';
-import { seedData, mainFoodRecords } from './lib/seed';
+import { seedData, mainFoodRecords, FOOD_BATCHES } from './lib/seed';
 import { keyOf, type AppData, type StoreName, type Profile, type Goal, type ISODate } from './lib/types';
 import { localDate, lateNightChoice } from './lib/dates';
 import { goalOn } from './lib/calc';
@@ -76,17 +76,21 @@ export async function bootData(): Promise<AppData> {
     for (const [store, recs] of Object.entries(s)) for (const r of recs as unknown[]) ops.push({ store: store as StoreName, put: r });
     ops.push({ store: 'meta', put: { key: 'seeded', value: now } });
     ops.push({ store: 'meta', put: { key: 'schemaVersion', value: SCHEMA_VERSION } });
-    ops.push({ store: 'meta', put: { key: 'seedFoods2', value: now } });
+    for (const [key] of FOOD_BATCHES) ops.push({ store: 'meta', put: { key, value: now } });
     await write(ops);
     data = await loadAll();
-  } else if (!data.meta.find((m) => m.key === 'seedFoods2')) {
-    // One-time addition of everyday foods for devices seeded before they existed. Never duplicates or overwrites.
+  }
+  // One-time food batches for devices seeded before they existed. Never duplicates or overwrites.
+  const pending = FOOD_BATCHES.filter(([key]) => !data.meta.some((m) => m.key === key));
+  if (pending.length) {
     const now = Date.now();
-    const add = mainFoodRecords(now);
     const have = new Set(data.recipes.map((r) => r.id));
     const ops: Op[] = [];
-    add.recipes.forEach((r, i) => { if (!have.has(r.id)) ops.push({ store: 'recipes', put: r }, { store: 'recipeVersions', put: add.recipeVersions[i] }); });
-    ops.push({ store: 'meta', put: { key: 'seedFoods2', value: now } });
+    for (const [key, list, base] of pending) {
+      const add = mainFoodRecords(now, list, base);
+      add.recipes.forEach((r, i) => { if (!have.has(r.id)) ops.push({ store: 'recipes', put: r }, { store: 'recipeVersions', put: add.recipeVersions[i] }); });
+      ops.push({ store: 'meta', put: { key, value: now } });
+    }
     await write(ops);
     data = await loadAll();
   }

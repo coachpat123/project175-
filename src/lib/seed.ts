@@ -91,10 +91,24 @@ export const MAIN_FOODS: FoodSeed[] = [
   ['twix', 'Twix (2 bars)', '15:00', [250, 2, 33, 12], [['Twix', 1, 'pack']]],
 ];
 
-export function mainFoodRecords(now: number): { recipes: Recipe[]; recipeVersions: RecipeVersion[] } {
+// Usual fast-food orders (published restaurant nutrition; drinks and dipping sauces not included).
+export const FAST_FOODS: FoodSeed[] = [
+  ['double-cheeseburger', 'Double cheeseburger', '19:00', [440, 25, 34, 24], [['McDonald\'s double cheeseburger', 1, '']]],
+  ['canes-box-combo', "Cane's Box Combo", '19:00', [1250, 61, 97, 68],
+    [['Chicken fingers', 4, ''], ['Crinkle-cut fries', 1, 'order'], ["Cane's sauce", 1, ''], ['Texas toast', 1, 'slice'], ['Coleslaw', 1, 'cup']]],
+  ['cfa-nuggets-12', 'Chick-fil-A nuggets (12 ct)', '19:00', [380, 40, 16, 17], [['Chick-fil-A nuggets', 12, 'pieces']]],
+];
+
+/** One-time food batches; each key marks a batch as added on a device. */
+export const FOOD_BATCHES: [key: string, list: FoodSeed[], orderBase: number][] = [
+  ['seedFoods2', MAIN_FOODS, -100],
+  ['seedFoods3', FAST_FOODS, -50],
+];
+
+export function mainFoodRecords(now: number, list: FoodSeed[] = MAIN_FOODS, orderBase = -100): { recipes: Recipe[]; recipeVersions: RecipeVersion[] } {
   const recipes: Recipe[] = []; const recipeVersions: RecipeVersion[] = [];
-  MAIN_FOODS.forEach(([id, name, time, [kcal, protein, carbs, fat], ings], i) => {
-    recipes.push({ id: `rc-${id}`, name, favorite: true, time, currentVersionId: `rv-${id}-1`, archived: false, order: -100 + i, createdAt: now });
+  list.forEach(([id, name, time, [kcal, protein, carbs, fat], ings], i) => {
+    recipes.push({ id: `rc-${id}`, name, favorite: true, time, currentVersionId: `rv-${id}-1`, archived: false, order: orderBase + i, createdAt: now });
     recipeVersions.push({ id: `rv-${id}-1`, recipeId: `rc-${id}`, version: 1, name,
       ingredients: ings.map(([n, q, u]) => ({ name: n, qty: q, unit: u })), batchYield: 1, portionGrams: null,
       kcal, protein, carbs, fat, createdAt: now });
@@ -129,8 +143,10 @@ export function seedData(today: string, now: number): Partial<AppData> {
       ingredients: ings.map(([n, q, u]) => ({ name: n, qty: q, unit: u })), batchYield: 1, portionGrams: null,
       kcal, protein: null, carbs: null, fat: null, createdAt: now });
   });
-  const main = mainFoodRecords(now);
-  recipes.push(...main.recipes); recipeVersions.push(...main.recipeVersions);
+  for (const [, list, base] of FOOD_BATCHES) {
+    const add = mainFoodRecords(now, list, base);
+    recipes.push(...add.recipes); recipeVersions.push(...add.recipeVersions);
+  }
   const supplements: Supplement[] = SUPPS.map((name, i) => ({ id: `sp-${i + 1}`, name, dose: '', unit: '', time: '', caffeine: '', notes: '', archived: false, order: i, createdAt: now }));
   return { profile: [profile], goals: [goal], exercises, programs: [program], recipes, recipeVersions, supplements };
 }
