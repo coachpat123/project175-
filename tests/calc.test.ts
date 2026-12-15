@@ -205,10 +205,10 @@ test('weekly summary text includes coverage and next steps, symptoms only when s
 test('everyday foods are seeded with stable ids, ordered first, and unknown values stay unknown', () => {
   const d = seeded();
   const ids = d.recipes.map((r) => r.id);
-  for (const id of ['rc-double-cheeseburger', 'rc-canes-box-combo', 'rc-cfa-nuggets-12', 'rc-egg-potato-taco', 'rc-turkey-sandwich', 'rc-goldfish', 'rc-protein-water', 'rc-healthy-cookie', 'rc-twix', 'rc-shake']) assert.ok(ids.includes(id), id);
+  for (const id of ['rc-chicken-rice', 'rc-double-cheeseburger', 'rc-canes-box-combo', 'rc-cfa-nuggets-12', 'rc-egg-potato-taco', 'rc-turkey-sandwich', 'rc-goldfish', 'rc-protein-water', 'rc-healthy-cookie', 'rc-twix', 'rc-shake']) assert.ok(ids.includes(id), id);
   assert.equal(new Set(ids).size, ids.length);
   const first = [...d.recipes].sort((a, b) => a.order - b.order)[0];
-  assert.equal(first.id, 'rc-egg-potato-taco');
+  assert.equal(first.id, 'rc-chicken-rice');
   const pw = d.recipeVersions.find((v) => v.recipeId === 'rc-protein-water')!;
   assert.equal(pw.protein, 20);
   const ck = d.recipeVersions.find((v) => v.recipeId === 'rc-healthy-cookie')!;

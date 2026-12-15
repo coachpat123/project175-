@@ -99,10 +99,17 @@ export const FAST_FOODS: FoodSeed[] = [
   ['cfa-nuggets-12', 'Chick-fil-A nuggets (12 ct)', '19:00', [380, 40, 16, 17], [['Chick-fil-A nuggets', 12, 'pieces']]],
 ];
 
+// Plain meal-prep staple (USDA values: cooked chicken breast ~165 kcal/100 g, cooked white rice ~205 kcal/cup).
+export const STAPLES: FoodSeed[] = [
+  ['chicken-rice', 'Chicken breast & rice', '13:00', [485, 57, 45, 7],
+    [['Cooked chicken breast', 6, 'oz'], ['Cooked white rice', 1, 'cup']]],
+];
+
 /** One-time food batches; each key marks a batch as added on a device. */
 export const FOOD_BATCHES: [key: string, list: FoodSeed[], orderBase: number][] = [
   ['seedFoods2', MAIN_FOODS, -100],
   ['seedFoods3', FAST_FOODS, -50],
+  ['seedFoods4', STAPLES, -110],
 ];
 
 export function mainFoodRecords(now: number, list: FoodSeed[] = MAIN_FOODS, orderBase = -100): { recipes: Recipe[]; recipeVersions: RecipeVersion[] } {
