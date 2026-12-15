@@ -1,0 +1,314 @@
+// Core data model. Every record has a stable id and timestamps.
+// Local calendar dates are stored as 'YYYY-MM-DD' strings and are never recomputed.
+
+export type ISODate = string; // YYYY-MM-DD local calendar date
+
+export interface Meta { key: string; value: unknown }
+
+export interface Profile {
+  id: 'profile';
+  name: string;
+  age: number;
+  heightIn: number;
+  startWeight: number;
+  goalWeight: number;
+  timezone: string;
+  units: 'lb';
+  wakeTime: string;
+  gymTime: string;
+  napTime: string;
+  workStart: string;
+  workEnd: string;
+  reviewCycleWeeks: number;
+  cycleStart: ISODate;
+  theme: 'dark' | 'light';
+  // Weekly review thresholds (editable app defaults)
+  reviewMinWeighIns: number;
+  reviewMinFoodLogs: number;
+  restCompoundSec: number;
+  restIsolationSec: number;
+  shareSymptoms: boolean;
+  lastBackupAt: number | null;
+  reminders: { backup: boolean; measure: boolean; prep: boolean; review: boolean };
+  updatedAt: number;
+}
+
+export interface Goal {
+  id: string;
+  effectiveDate: ISODate;
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  weeklyGainMin: number;
+  weeklyGainMax: number;
+  note: string;
+  createdAt: number;
+}
+
+export type LoadType = 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'plates' | 'bodyweight' | 'ezbar';
+
+export interface HowTo { setup: string; cue1: string; cue2: string; mistake: string; link: string }
+
+export interface Exercise {
+  id: string;
+  name: string;
+  kind: 'compound' | 'isolation';
+  loadType: LoadType;
+  increment: number;
+  unilateral: boolean;
+  machineName: string;
+  grip: string;
+  seat: string;
+  howTo: HowTo;
+  approvedNext: { weight: number; reps: number | null; approvedAt: number } | null;
+  archived: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PlanItem {
+  exerciseId: string;
+  sets: number;
+  repMin: number;
+  repMax: number;
+  refNote: string; // first-session reference, never logged
+  refWeight: number | null;
+}
+
+export type DayType = 'lift' | 'run' | 'rest';
+
+export interface DayPlan { title: string; type: DayType; items: PlanItem[] }
+
+export interface ProgramVersion {
+  id: string;
+  effectiveFrom: ISODate;
+  days: Record<string, DayPlan>; // '0'..'6' (0 = Sunday)
+  note: string;
+  createdAt: number;
+}
+
+export interface ScheduleOverride {
+  id: ISODate; // the date being overridden
+  weekday: number | null; // template weekday to use; null = rest / moved away
+  note: string;
+  createdAt: number;
+}
+
+export interface SessionExercise {
+  id: string;
+  exerciseId: string;
+  sets: number;
+  repMin: number;
+  repMax: number;
+  refNote: string;
+  refWeight: number | null;
+  skipped: boolean;
+  done: boolean;
+  formClean: boolean | null;
+  progressionDecision: 'approved' | 'declined' | null;
+  warmups: number;
+  extraSets: number;
+  equipment: string; // machine/grip/seat snapshot at session start
+}
+
+export interface Draft { weight: string; reps: string; rir: string }
+
+export interface Session {
+  id: string;
+  date: ISODate;
+  weekday: number;
+  title: string;
+  type: DayType;
+  programVersionId: string | null;
+  status: 'active' | 'finished' | 'skipped';
+  startedAt: number;
+  finishedAt: number | null;
+  exercises: SessionExercise[];
+  drafts: Record<string, Draft>;
+  restEndsAt: number | null;
+  restTotal: number;
+  run: { minutes: number | null; distance: number | null; effort: number | null; kind: 'run' | 'walk' | 'rest' } | null;
+  notes: string;
+  updatedAt: number;
+}
+
+export interface SetLog {
+  id: string;
+  sessionId: string;
+  sessionExerciseId: string;
+  exerciseId: string;
+  date: ISODate;
+  index: number;
+  side: 'both' | 'L' | 'R';
+  weight: number;
+  reps: number;
+  rir: number | null;
+  warmup: boolean;
+  completedAt: number;
+  updatedAt: number;
+}
+
+export interface Symptom {
+  id: string;
+  date: ISODate;
+  sessionId: string | null;
+  exerciseId: string | null;
+  kind: 'pain' | 'tingling' | 'numbness';
+  location: string;
+  notes: string;
+  createdAt: number;
+}
+
+export interface Ingredient { name: string; qty: number | null; unit: string }
+
+export interface Recipe {
+  id: string;
+  name: string;
+  favorite: boolean;
+  time: string;
+  currentVersionId: string;
+  archived: boolean;
+  order: number;
+  createdAt: number;
+}
+
+export interface RecipeVersion {
+  id: string;
+  recipeId: string;
+  version: number;
+  name: string;
+  ingredients: Ingredient[];
+  batchYield: number; // servings per batch
+  portionGrams: number | null;
+  kcal: number | null; // per serving
+  protein: number | null;
+  carbs: number | null;
+  fat: number | null;
+  createdAt: number;
+}
+
+export interface Food {
+  id: string;
+  name: string;
+  basis: 'serving' | '100g';
+  servingLabel: string;
+  state: 'cooked' | 'raw' | 'n/a';
+  kcal: number | null;
+  protein: number | null;
+  carbs: number | null;
+  fat: number | null;
+  archived: boolean;
+  createdAt: number;
+}
+
+export interface MealEntry {
+  id: string;
+  date: ISODate;
+  time: string;
+  name: string;
+  source: 'recipe' | 'food' | 'manual';
+  recipeId: string | null;
+  recipeVersionId: string | null;
+  foodId: string | null;
+  amount: number; // servings, or grams when food basis is 100g
+  kcal: number | null; // snapshot totals for this entry
+  protein: number | null;
+  carbs: number | null;
+  fat: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CheckIn {
+  id: ISODate;
+  weight: number | null;
+  sleepHours: number | null; // night ending on this (wake) date
+  napMin: number | null;
+  energy: number | null;
+  appetite: number | null;
+  discomfort: string;
+  notes: string;
+  supplements: Record<string, boolean>;
+  foodComplete: boolean;
+  updatedAt: number;
+}
+
+export interface Supplement {
+  id: string;
+  name: string;
+  dose: string;
+  unit: string;
+  time: string;
+  caffeine: string;
+  notes: string;
+  archived: boolean;
+  order: number;
+  createdAt: number;
+}
+
+export interface Measurement {
+  id: string;
+  date: ISODate;
+  chest: number | null;
+  waist: number | null;
+  armL: number | null;
+  armR: number | null;
+  notes: string;
+  createdAt: number;
+}
+
+export interface Photo { id: string; date: ISODate; pose: 'front' | 'side' | 'back'; dataUrl: string; createdAt: number }
+
+export interface ShoppingItem {
+  id: string;
+  text: string;
+  manual: boolean;
+  checked: boolean;
+  createdAt: number;
+}
+
+export interface ReviewDecision {
+  id: string;
+  weekEnding: ISODate;
+  action: 'accepted' | 'edited' | 'dismissed';
+  detail: string;
+  createdAt: number;
+}
+
+export const STORES = [
+  'meta', 'profile', 'goals', 'exercises', 'programs', 'overrides', 'sessions', 'sets', 'symptoms',
+  'recipes', 'recipeVersions', 'foods', 'meals', 'checkins', 'supplements', 'measurements', 'photos',
+  'shopping', 'decisions',
+] as const;
+export type StoreName = typeof STORES[number];
+
+export interface AppData {
+  meta: Meta[];
+  profile: Profile[];
+  goals: Goal[];
+  exercises: Exercise[];
+  programs: ProgramVersion[];
+  overrides: ScheduleOverride[];
+  sessions: Session[];
+  sets: SetLog[];
+  symptoms: Symptom[];
+  recipes: Recipe[];
+  recipeVersions: RecipeVersion[];
+  foods: Food[];
+  meals: MealEntry[];
+  checkins: CheckIn[];
+  supplements: Supplement[];
+  measurements: Measurement[];
+  photos: Photo[];
+  shopping: ShoppingItem[];
+  decisions: ReviewDecision[];
+}
+
+export const emptyData = (): AppData => ({
+  meta: [], profile: [], goals: [], exercises: [], programs: [], overrides: [], sessions: [], sets: [],
+  symptoms: [], recipes: [], recipeVersions: [], foods: [], meals: [], checkins: [], supplements: [],
+  measurements: [], photos: [], shopping: [], decisions: [],
+});
+
+export const keyOf = (store: StoreName): string => (store === 'meta' ? 'key' : 'id');

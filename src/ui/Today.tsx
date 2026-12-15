@@ -1,0 +1,311 @@
+import { useState } from 'react';
+import { useApp } from '../store';
+import { Btn, Card, Icon, IconBtn, NumInput, TextInput, Scale, Bar, Empty, fmt, parseNum, copyText, Toggle, cx } from './kit';
+import { addDays, fmtDate, fmtClock, weekday, diffDays } from '../lib/dates';
+import { dayTotals, remaining, latestWeight, trailingAverage, weighIns, planFor, type Macro } from '../lib/calc';
+import { saveCheckin, startSession, activeSession, logRecipe } from '../actions';
+import { todaySummary } from '../lib/summary';
+import { EntrySheet } from './Eat';
+
+export function DateBar() {
+  const c = useApp();
+  const d = c.activeDate;
+  const label = d === c.today ? 'Today' : d === addDays(c.today, -1) ? 'Yesterday' : d === addDays(c.today, 1) ? 'Tomorrow' : fmtDate(d, { weekday: true });
+  return (
+    <div className="datebar">
+      <IconBtn icon="left" label="Previous day" onClick={() => c.setActiveDate(addDays(d, -1))} />
+      <label className="datebar-mid">
+        <strong data-testid="active-date-label">{label}</strong>
+        <span>{fmtDate(d, { weekday: true, year: true })}</span>
+        <input type="date" aria-label="Pick date" value={d} onChange={(e: { target: HTMLInputElement }) => e.target.value && c.setActiveDate(e.target.value)} />
+      </label>
+      <IconBtn icon="right" label="Next day" onClick={() => c.setActiveDate(addDays(d, 1))} />
+    </div>
+  );
+}
+
+export function LateNightBanner() {
+  const c = useApp();
+  if (!c.lateNight) return null;
+  const { today, yesterday } = c.lateNight;
+  return (
+    <div className="latenight" role="region" aria-label="Choose log date" data-testid="late-night">
+      <p>After midnight — log to which day?</p>
+      <div className="row2">
+        <button type="button" className={cx('daychoice', c.activeDate === yesterday && 'on')} onClick={() => c.setActiveDate(yesterday)} data-testid="pick-yesterday">
+          <b>Yesterday</b><span>{fmtDate(yesterday, { weekday: true })}</span>
+        </button>
+        <button type="button" className={cx('daychoice', c.activeDate === today && 'on')} onClick={() => c.setActiveDate(today)} data-testid="pick-today">
+          <b>Today</b><span>{fmtDate(today, { weekday: true })}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function WeightSheet({ date }: { date: string }) {
+  const c = useApp();
+  const cur = c.data.checkins.find((x) => x.id === date)?.weight ?? null;
+  const last = latestWeight(c.data.checkins);
+  const [v, setV] = useState(cur != null ? String(cur) : '');
+  const n = parseNum(v);
+  const valid = n != null && n > 50 && n < 700;
+  const save = async () => {
+    if (!valid) return;
+    const ok = await saveCheckin(c, date, { weight: Math.round(n! * 10) / 10 }, cur == null ? `Weight ${n} lb saved` : `Weight corrected to ${n} lb`);
+    if (ok) c.closeModal();
+  };
+  const bump = (d: number) => setV(String(Math.round(((n ?? last?.weight ?? c.profile.startWeight) + d) * 10) / 10));
+  return (
+    <form className="sheet-form" onSubmit={(e: { preventDefault(): void }) => { e.preventDefault(); save(); }}>
+      <p className="muted">{fmtDate(date, { weekday: true, year: true })} · one primary weigh-in per day{cur != null ? ' · editing replaces it' : ''}</p>
+      <div className="weight-entry">
+        <IconBtn icon="minus" label="Minus 0.1 lb" onClick={() => bump(-0.1)} />
+        <input className="inp huge" type="text" inputMode="decimal" autoFocus aria-label="Weight in pounds" placeholder={String(last?.weight ?? c.profile.startWeight)}
+          value={v} onChange={(e: { target: HTMLInputElement }) => setV(e.target.value)} data-testid="weight-input" enterKeyHint="done" />
+        <IconBtn icon="plus" label="Plus 0.1 lb" onClick={() => bump(0.1)} />
+      </div>
+      <p className="muted center">lb</p>
+      {v && !valid && <p className="err">Enter a weight between 50 and 700 lb.</p>}
+      <div className="row2">
+        {cur != null && <Btn kind="ghost" onClick={async () => { if (await saveCheckin(c, date, { weight: null }, 'Weigh-in removed')) c.closeModal(); }}>Remove</Btn>}
+        <Btn kind="primary" type="submit" block disabled={!valid} testid="weight-save">Save</Btn>
+      </div>
+    </form>
+  );
+}
+
+export const openWeight = (c: ReturnType<typeof useApp>, date: string) => c.openModal({ title: 'Morning weight', body: () => <WeightSheet date={date} /> });
+
+function WeightCard() {
+  const c = useApp();
+  const date = c.activeDate;
+  const ck = c.data.checkins.find((x) => x.id === date);
+  const pts = weighIns(c.data.checkins).filter((p) => p.date <= date);
+  const avg = trailingAverage(pts);
+  const lastAvg = avg.length ? avg[avg.length - 1] : null;
+  const latest = pts.length ? pts[pts.length - 1] : null;
+  const prevAvg = avg.filter((a) => diffDays(lastAvg?.date ?? date, a.date) >= 7).pop();
+  const current = latest?.weight ?? c.profile.startWeight;
+  const toGo = c.profile.goalWeight - current;
+  return (
+    <Card testid="weight-card" className="weightcard">
+      <button type="button" className="bignum-btn" onClick={() => openWeight(c, date)} data-testid="open-weight" aria-label="Log or edit weight">
+        <span className="k">Weight · {date === c.today ? 'today' : fmtDate(date)}</span>
+        <span className="bignum">{ck?.weight != null ? fmt(ck.weight, 1) : <em>Log</em>}<small>{ck?.weight != null ? ' lb' : ''}</small></span>
+      </button>
+      <div className="weight-meta">
+        <div><span className="k">7-day avg</span><b>{lastAvg ? fmt(lastAvg.avg, 1) : '—'}</b>
+          {lastAvg && prevAvg && <span className={cx('delta', lastAvg.avg - prevAvg.avg >= 0 ? 'pos' : 'neg')}>{lastAvg.avg - prevAvg.avg >= 0 ? '+' : ''}{fmt(lastAvg.avg - prevAvg.avg, 1)}/wk</span>}
+          {lastAvg && <span className="k">{lastAvg.n} of 7 days</span>}</div>
+        <div><span className="k">Goal</span><b data-testid="goal-line">{fmt(c.profile.startWeight, 0)} → {fmt(c.profile.goalWeight, 0)}</b>
+          <span className="k" data-testid="to-gain">{toGo > 0 ? `${fmt(toGo, 1)} lb to gain` : 'Goal reached'}</span></div>
+      </div>
+    </Card>
+  );
+}
+
+function WorkoutCard() {
+  const c = useApp();
+  const date = c.activeDate;
+  const act = activeSession(c);
+  const { plan, moved } = planFor(c.data.programs, c.data.overrides, date);
+  const done = c.data.sessions.filter((s) => s.date === date && s.status !== 'active');
+  return (
+    <Card testid="workout-card">
+      <div className="workout-row">
+        <div>
+          <span className="k">{plan.type === 'lift' ? `${dayLabel(date)} · ${plan.items.length} exercises` : plan.type === 'run' ? 'Recovery' : 'Rest day'}{moved ? ' · moved' : ''}</span>
+          <h3>{plan.title}</h3>
+          {done.map((s) => <span key={s.id} className="pill ok">{s.status === 'finished' ? '✓ Done' : 'Skipped'} · {s.title}</span>)}
+        </div>
+        {act ? <Btn kind="primary" onClick={() => c.setTab('train')} testid="resume-workout"><Icon name="play" /> Resume</Btn>
+          : plan.type !== 'rest' && !done.length ? <Btn kind="primary" onClick={() => startSession(c, date)} testid="start-workout"><Icon name="play" /> Start {dayLabel(date)}</Btn>
+            : plan.type === 'rest' ? <Btn small onClick={() => c.setTab('progress')}>Weekly review</Btn> : null}
+      </div>
+      {plan.type === 'rest' && <p className="muted small">Rest days never count as missed lifts.</p>}
+    </Card>
+  );
+}
+const dayLabel = (d: string) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][weekday(d)];
+
+function MacroSheet({ macro }: { macro: Macro }) {
+  const c = useApp();
+  const meals = c.data.meals.filter((m) => m.date === c.activeDate).sort((a, b) => (a.time < b.time ? -1 : 1));
+  const unit = macro === 'kcal' ? 'kcal' : 'g';
+  return (
+    <div>
+      {!meals.length && <Empty>Nothing logged for this date.</Empty>}
+      <ul className="list">
+        {meals.map((m) => (
+          <li key={m.id}><button type="button" className="rowbtn" onClick={() => c.openModal({ title: 'Edit entry', body: () => <EntrySheet id={m.id} /> })}>
+            <span><b>{m.name}</b><small>{fmtClock(m.time)} · ×{+m.amount.toFixed(2)}</small></span>
+            <span className={cx(m[macro] == null && 'unknown')}>{m[macro] == null ? 'unknown' : `${fmt(m[macro], macro === 'kcal' ? 0 : 1)} ${unit}`}</span>
+          </button></li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function NutritionCard({ compact }: { compact?: boolean }) {
+  const c = useApp();
+  const t = dayTotals(c.data.meals, c.activeDate);
+  const g = c.goal;
+  const ck = c.data.checkins.find((x) => x.id === c.activeDate);
+  const open = (m: Macro) => c.openModal({ title: { kcal: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat' }[m] + ' entries', body: () => <MacroSheet macro={m} /> });
+  const big = (m: 'kcal' | 'protein', label: string, unit: string) => {
+    const target = g?.[m] ?? 0; const r = remaining(target, t[m]);
+    return (
+      <button type="button" className="macro-big" onClick={() => open(m)} data-testid={`total-${m}`} aria-label={`${label} entries`}>
+        <span className="k">{label}{t.unknown[m] > 0 && <span className="partial" title="Some entries have no value"> · partial</span>}</span>
+        <span className="num"><b data-testid={`eaten-${m}`}>{fmt(t[m], m === 'kcal' ? 0 : 1)}</b><small> / {fmt(target)} {unit}</small></span>
+        <Bar value={t[m]} max={target} over={r.over} />
+        <span className={cx('rem', r.over && 'over')} data-testid={`remaining-${m}`}>{r.over ? `${fmt(r.value, m === 'kcal' ? 0 : 1)} ${unit} over` : `${fmt(r.value, m === 'kcal' ? 0 : 1)} ${unit} left`}</span>
+      </button>
+    );
+  };
+  return (
+    <Card testid="nutrition-card">
+      <div className="macros">{big('kcal', 'Calories', 'kcal')}{big('protein', 'Protein', 'g')}</div>
+      <div className="macro-small">
+        {(['carbs', 'fat'] as const).map((m) => (
+          <button key={m} type="button" onClick={() => open(m)} aria-label={`${m} entries`}>
+            <span className="k">{m === 'carbs' ? 'Carbs' : 'Fat'}{t.unknown[m] > 0 ? ' · partial' : ''}</span>
+            <b>{fmt(t[m], 0)}</b><small> / {fmt(g?.[m] ?? 0)} g</small>
+          </button>
+        ))}
+      </div>
+      {t.entries > 0 && (t.unknown.protein > 0 || t.unknown.kcal > 0) &&
+        <p className="muted small" data-testid="partial-note">Partial totals: {t.unknown.protein > 0 && `${t.unknown.protein} of ${t.entries} entries have no protein value`}{t.unknown.kcal > 0 && ` · ${t.unknown.kcal} have no calories`}. Add them anytime.</p>}
+      {!compact && <Toggle checked={!!ck?.foodComplete} label="Food log complete for this day" testid="day-complete"
+        onChange={(b) => saveCheckin(c, c.activeDate, { foodComplete: b }, b ? 'Day marked complete' : 'Day reopened')} />}
+    </Card>
+  );
+}
+
+export function QuickFavorites() {
+  const c = useApp();
+  const favs = c.data.recipes.filter((r) => r.favorite && !r.archived).sort((a, b) => a.order - b.order);
+  if (!favs.length) return null;
+  return (
+    <div className="favs" role="list" aria-label="Saved meals">
+      {favs.map((r) => {
+        const v = c.data.recipeVersions.find((x) => x.id === r.currentVersionId);
+        return (
+          <button key={r.id} type="button" role="listitem" className="fav" onClick={() => logRecipe(c, r.id, 1)} data-testid={`fav-${r.id}`} aria-label={`Log one ${r.name}`}>
+            <b>{r.name}</b><span>{v?.kcal != null ? `${fmt(v.kcal)} kcal` : 'kcal ?'}{v?.protein != null ? ` · ${fmt(v.protein)}P` : ''}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function RecentMeals() {
+  const c = useApp();
+  const meals = c.data.meals.filter((m) => m.date === c.activeDate).sort((a, b) => (a.time < b.time ? 1 : -1)).slice(0, 4);
+  return (
+    <Card title="Meals" action={<Btn small onClick={() => c.setTab('eat')}>Food log</Btn>}>
+      {!meals.length ? <Empty>No meals logged for this day yet. Tap a saved meal above.</Empty> : (
+        <ul className="list">{meals.map((m) => (
+          <li key={m.id}><button type="button" className="rowbtn" onClick={() => c.openModal({ title: 'Edit entry', body: () => <EntrySheet id={m.id} /> })}>
+            <span><b>{m.name}</b><small>{fmtClock(m.time)}{m.amount !== 1 ? ` · ×${+m.amount.toFixed(2)}` : ''}</small></span><span>{fmt(m.kcal)} kcal</span>
+          </button></li>))}</ul>
+      )}
+    </Card>
+  );
+}
+
+function Supplements() {
+  const c = useApp();
+  const list = c.data.supplements.filter((s) => !s.archived).sort((a, b) => a.order - b.order);
+  const ck = c.data.checkins.find((x) => x.id === c.activeDate);
+  if (!list.length) return null;
+  return (
+    <Card title="Supplements" action={<Btn small kind="ghost" onClick={() => c.setTab('plan')}>Edit</Btn>}>
+      <div className="chips">
+        {list.map((s) => {
+          const on = !!ck?.supplements?.[s.id];
+          return (
+            <button key={s.id} type="button" className={cx('chip', on && 'on')} aria-pressed={on} data-testid={`supp-${s.id}`}
+              onClick={() => saveCheckin(c, c.activeDate, { supplements: { ...(ck?.supplements ?? {}), [s.id]: !on } })}>
+              {on && <Icon name="check" size={16} />}{s.name}{s.dose ? ` · ${s.dose}${s.unit ? ' ' + s.unit : ''}` : ''}
+            </button>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
+function CheckIn() {
+  const c = useApp();
+  const d = c.activeDate;
+  const ck = c.data.checkins.find((x) => x.id === d);
+  const [open, setOpen] = useState(false);
+  const filled = ck ? [ck.sleepHours, ck.napMin, ck.energy, ck.appetite].filter((x) => x != null).length + (ck.notes ? 1 : 0) + (ck.discomfort ? 1 : 0) : 0;
+  return (
+    <Card title="Check-in" action={<Btn small kind="ghost" onClick={() => setOpen(!open)} testid="checkin-toggle">{open ? 'Done' : filled ? `${filled} logged` : 'Add'}</Btn>}>
+      {open ? (
+        <div className="grid2">
+          <label className="field"><span className="field-l">Sleep last night (h)</span><NumInput label="Sleep hours" value={ck?.sleepHours ?? null} onSave={(n) => saveCheckin(c, d, { sleepHours: n })} testid="ci-sleep" /></label>
+          <label className="field"><span className="field-l">Nap (min)</span><NumInput label="Nap minutes" decimal={false} value={ck?.napMin ?? null} onSave={(n) => saveCheckin(c, d, { napMin: n })} /></label>
+          <div className="field span2"><span className="field-l">Energy</span><Scale label="Energy" value={ck?.energy ?? null} onSave={(n) => saveCheckin(c, d, { energy: n })} /></div>
+          <div className="field span2"><span className="field-l">Appetite</span><Scale label="Appetite" value={ck?.appetite ?? null} onSave={(n) => saveCheckin(c, d, { appetite: n })} /></div>
+          <label className="field span2"><span className="field-l">Discomfort</span><TextInput label="Discomfort" value={ck?.discomfort ?? ''} placeholder="e.g. left wrist sore" onSave={(s) => saveCheckin(c, d, { discomfort: s })} /></label>
+          <label className="field span2"><span className="field-l">Notes</span><TextInput multiline label="Notes" value={ck?.notes ?? ''} onSave={(s) => saveCheckin(c, d, { notes: s })} /></label>
+        </div>
+      ) : <p className="muted small">Sleep {ck?.sleepHours ?? '—'} h · Energy {ck?.energy ?? '—'} · Appetite {ck?.appetite ?? '—'}. Every field is optional and saves on its own.</p>}
+    </Card>
+  );
+}
+
+function Reminders() {
+  const c = useApp();
+  const p = c.profile;
+  const out: unknown[] = [];
+  const wd = weekday(c.today);
+  if (p.reminders.backup && (!p.lastBackupAt || Date.now() - p.lastBackupAt > 7 * 864e5))
+    out.push(<div key="b" className="notice"><span>{p.lastBackupAt ? 'Weekly backup due.' : 'No backup yet — data lives only on this device.'}</span><Btn small onClick={() => c.setTab('plan')}>Back up</Btn></div>);
+  if (p.reminders.prep && (wd === 0 || wd === 3))
+    out.push(<div key="p" className="notice"><span>Meal prep day — build a shopping list.</span><Btn small onClick={() => { sessionStorage.setItem('eatTab', 'prep'); c.setTab('eat'); }}>Prep</Btn></div>);
+  if (p.reminders.review && wd === 0)
+    out.push(<div key="r" className="notice"><span>Sunday review: pace, lifts, next week.</span><Btn small onClick={() => c.setTab('progress')}>Review</Btn></div>);
+  const lastM = [...c.data.measurements].sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  if (p.reminders.measure && (!lastM || diffDays(c.today, lastM.date) >= 14) && c.data.checkins.length >= 3)
+    out.push(<div key="m" className="notice"><span>Measurements due (every 2 weeks).</span><Btn small onClick={() => c.setTab('progress')}>Measure</Btn></div>);
+  return out.length ? <div className="notices">{out}</div> : null;
+}
+
+export function Today() {
+  const c = useApp();
+  const copy = () => c.openModal({ title: 'Copy today', body: () => <CopyPreview text={todaySummary(c.data, c.activeDate)} /> });
+  return (
+    <div className="page" data-testid="page-today">
+      <DateBar />
+      <Reminders />
+      <WeightCard />
+      <WorkoutCard />
+      <NutritionCard />
+      <QuickFavorites />
+      <RecentMeals />
+      <Supplements />
+      <CheckIn />
+      <Btn kind="ghost" block onClick={copy} testid="copy-today"><Icon name="copy" /> Copy today</Btn>
+    </div>
+  );
+}
+
+export function CopyPreview({ text }: { text: string }) {
+  const c = useApp();
+  return (
+    <div>
+      <pre className="preview" data-testid="copy-preview">{text}</pre>
+      <p className="muted small">Nothing is shared automatically. Paste this into ChatGPT or Claude yourself.</p>
+      <Btn kind="primary" block testid="copy-confirm" onClick={async () => { const ok = await copyText(text); c.toast({ text: ok ? 'Copied to clipboard' : 'Copy failed — select the text and copy manually', error: !ok }); if (ok) c.closeModal(); }}>
+        <Icon name="copy" /> Copy
+      </Btn>
+    </div>
+  );
+}

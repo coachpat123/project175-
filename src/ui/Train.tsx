@@ -1,0 +1,643 @@
+import { useState, useEffect, useRef } from 'react';
+import { useApp, uid, type Op } from '../store';
+import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, cx, Toggle, Scale, TextInput } from './kit';
+import { addDays, fmtDate, weekStart, dayName, weekday, diffDays } from '../lib/dates';
+import { planFor, previousSets, progression, programOn, fmtW } from '../lib/calc';
+import { activeSession, startSession, saveSession, newSet, programChange, templateEffectiveDefault, buildSession } from '../actions';
+import type { Session, SessionExercise, SetLog, Exercise, LoadType, DayPlan, PlanItem, Symptom, Draft } from '../lib/types';
+
+export const LOAD_LABEL: Record<LoadType, string> = {
+  barbell: 'lb total, incl. bar', ezbar: 'lb total, incl. bar', dumbbell: 'lb per hand', machine: 'lb on stack (machine-specific)',
+  cable: 'lb on stack', plates: 'lb added (excl. sled)', bodyweight: 'added lb (0 = body weight)',
+};
+
+const exOf = (c: ReturnType<typeof useApp>, id: string) => c.data.exercises.find((e) => e.id === id);
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, Math.floor(s % 60))).padStart(2, '0')}`;
+
+/* ---------------- Rest timer (global) ---------------- */
+export function RestBar() {
+  const c = useApp();
+  const s = activeSession(c);
+  const [now, setNow] = useState(Date.now());
+  const buzzed = useRef<number | null>(null);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(t); }, []);
+  if (!s || !s.restEndsAt) return null;
+  const left = (s.restEndsAt - now) / 1000;
+  if (left <= 0 && buzzed.current !== s.restEndsAt) { buzzed.current = s.restEndsAt; try { navigator.vibrate?.([200, 100, 200]); } catch { /* */ } }
+  if (left < -20) return null;
+  const pct = s.restTotal ? Math.max(0, Math.min(100, (left / s.restTotal) * 100)) : 0;
+  return (
+    <div className={cx('restbar', left <= 0 && 'done')} role="timer" aria-live="polite" data-testid="rest-bar">
+      <i style={{ width: `${pct}%` }} />
+      <span className="rest-t"><Icon name="timer" size={18} /> {left > 0 ? <b data-testid="rest-left">{mmss(Math.ceil(left))}</b> : <b>Rest done</b>}</span>
+      <Btn small onClick={() => saveSession(c, { ...s, restEndsAt: Math.max(Date.now(), s.restEndsAt!) + 30000, restTotal: s.restTotal + 30 })} testid="rest-add30">+30s</Btn>
+      <Btn small kind="ghost" onClick={() => saveSession(c, { ...s, restEndsAt: null })} testid="rest-skip">{left > 0 ? 'Skip' : 'Dismiss'}</Btn>
+    </div>
+  );
+}
+
+/* ---------------- Set row ---------------- */
+interface RowProps { s: Session; se: SessionExercise; ex: Exercise; index: number; side: SetLog['side']; warm: boolean; logged?: SetLog; sugg: { weight: number; reps: number } }
+
+function SetRow({ s, se, ex, index, side, warm, logged, sugg }: RowProps) {
+  const c = useApp();
+  const key = `${se.id}:${warm ? 'w' : 's'}${index}${side}`;
+  const draft: Draft | undefined = s.drafts[key];
+  const [w, setW] = useState(draft?.weight ?? str(sugg.weight));
+  const [r, setR] = useState(draft?.reps ?? str(sugg.reps));
+  const [rir, setRir] = useState(draft?.rir ?? '');
+  const [editing, setEditing] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touched = useRef(!!draft);
+  // Follow suggestion changes (e.g. previous row logged with a new weight) until the user types.
+  useEffect(() => { if (!touched.current && !logged) { setW(str(sugg.weight)); setR(str(sugg.reps)); } }, [sugg.weight, sugg.reps]);
+  const persistDraft = (nw: string, nr: string, nrir: string) => {
+    touched.current = true;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      const cur = c.latest().sessions.find((x) => x.id === s.id); if (!cur) return;
+      saveSession(c, { ...cur, drafts: { ...cur.drafts, [key]: { weight: nw, reps: nr, rir: nrir } } });
+    }, 350);
+  };
+  const wn = parseNum(w), rn = parseNum(r), rirn = parseNum(rir);
+  const valid = wn != null && wn >= 0 && rn != null && rn > 0 && Number.isInteger(rn) && (rir === '' || (rirn != null && rirn >= 0 && rirn <= 10));
+  const complete = async () => {
+    if (!valid) return;
+    if (timer.current) clearTimeout(timer.current);
+    const cur = c.latest().sessions.find((x) => x.id === s.id)!;
+    const drafts = { ...cur.drafts }; delete drafts[key];
+    if (logged) {
+      await c.commit([{ store: 'sets', put: { ...logged, weight: wn, reps: rn, rir: rirn, updatedAt: Date.now() } }, { store: 'sessions', put: { ...cur, drafts } }], { toast: 'Set updated', undo: true });
+      setEditing(false); return;
+    }
+    const rest = warm ? 0 : ex.kind === 'compound' ? c.profile.restCompoundSec : c.profile.restIsolationSec;
+    const set = newSet(cur, se, index, side, wn!, rn!, rirn, warm);
+    await c.commit([{ store: 'sets', put: set }, { store: 'sessions', put: { ...cur, drafts, restEndsAt: rest ? Date.now() + rest * 1000 : cur.restEndsAt, restTotal: rest || cur.restTotal, updatedAt: Date.now() } }]);
+    touched.current = false;
+  };
+  const undo = () => c.commit([{ store: 'sets', del: logged!.id }], { toast: `Set ${index + 1} removed`, undo: true });
+  const label = `${warm ? 'Warm-up' : 'Set'} ${index + 1}${side !== 'both' ? ' ' + side : ''}`;
+  if (logged && !editing) {
+    return (
+      <div className={cx('setrow', 'logged', warm && 'warm')} data-testid={`row-${warm ? 'w' : 's'}${index}${side}`}>
+        <span className="setno">{warm ? 'W' : index + 1}{side !== 'both' ? side : ''}</span>
+        <button type="button" className="setvals" onClick={() => { setW(str(logged.weight)); setR(str(logged.reps)); setRir(str(logged.rir)); setEditing(true); }} aria-label={`Edit ${label}`} data-testid="edit-set">
+          <b>{fmt(logged.weight, 2)}</b> × <b>{logged.reps}</b>{logged.rir != null && <small> @{logged.rir} RIR</small>}
+        </button>
+        <button type="button" className="check on" onClick={undo} aria-label={`Undo ${label}`} data-testid="uncheck"><Icon name="check" size={26} /></button>
+      </div>
+    );
+  }
+  return (
+    <div className={cx('setrow', warm && 'warm', editing && 'editing')} data-testid={`row-${warm ? 'w' : 's'}${index}${side}`}>
+      <span className="setno">{warm ? 'W' : index + 1}{side !== 'both' ? side : ''}</span>
+      <input className="inp setin" inputMode="decimal" aria-label={`${label} weight`} value={w} data-testid="in-w" onFocus={(e: { target: HTMLInputElement }) => e.target.select()}
+        onChange={(e: { target: HTMLInputElement }) => { setW(e.target.value); persistDraft(e.target.value, r, rir); }} />
+      <span className="x">×</span>
+      <input className="inp setin" inputMode="numeric" aria-label={`${label} reps`} value={r} data-testid="in-r" onFocus={(e: { target: HTMLInputElement }) => e.target.select()}
+        onChange={(e: { target: HTMLInputElement }) => { setR(e.target.value); persistDraft(w, e.target.value, rir); }} />
+      {!warm && <input className="inp ririn" inputMode="numeric" aria-label={`${label} reps in reserve`} placeholder="RIR" value={rir} data-testid="in-rir"
+        onChange={(e: { target: HTMLInputElement }) => { setRir(e.target.value); persistDraft(w, r, e.target.value); }} />}
+      <button type="button" className="check" disabled={!valid} onClick={complete} aria-label={editing ? `Save ${label}` : `Complete ${label}`} data-testid="check"><Icon name="check" size={26} /></button>
+    </div>
+  );
+}
+
+/* ---------------- Exercise block ---------------- */
+function suggestFor(c: ReturnType<typeof useApp>, s: Session, se: SessionExercise, ex: Exercise, prev: SetLog[], logs: SetLog[], index: number, side: SetLog['side'], warm: boolean) {
+  const prevRowToday = logs.filter((l) => !l.warmup && l.side === side && l.index < index).sort((a, b) => b.index - a.index)[0];
+  const pm = prev.find((p) => p.index === index && p.side === side) ?? prev.filter((p) => p.side === side)[index] ?? prev[prev.length - 1];
+  let weight = ex.approvedNext?.weight ?? pm?.weight ?? se.refWeight ?? 0;
+  let reps = ex.approvedNext ? ex.approvedNext.reps ?? se.repMin : pm?.reps ?? se.repMin;
+  if (prevRowToday) weight = prevRowToday.weight;
+  if (warm) { weight = Math.round((weight * 0.5) / 5) * 5; reps = 8; }
+  return { weight, reps };
+}
+
+function ExerciseBlock({ s, se, idx, open, setOpen }: { s: Session; se: SessionExercise; idx: number; open: boolean; setOpen: (b: boolean) => void }) {
+  const c = useApp();
+  const ex = exOf(c, se.exerciseId);
+  const [how, setHow] = useState(false);
+  if (!ex) return <Card><p className="err">Missing exercise definition.</p></Card>;
+  const logs = c.data.sets.filter((x) => x.sessionExerciseId === se.id);
+  const prev = previousSets(c.data.sessions, c.data.sets, se.exerciseId, s.id, s.date);
+  const sides: SetLog['side'][] = ex.unilateral ? ['L', 'R'] : ['both'];
+  const working = logs.filter((l) => !l.warmup);
+  const doneCount = Math.min(se.sets * sides.length, working.length);
+  const complete = working.filter((l) => l.index < se.sets).length >= se.sets * sides.length;
+  const flagged = isFlagged(c, se.exerciseId, s.date);
+  const mutate = (patch: Partial<SessionExercise>, toast?: string) => {
+    const cur = c.latest().sessions.find((x) => x.id === s.id)!;
+    return saveSession(c, { ...cur, exercises: cur.exercises.map((x) => (x.id === se.id ? { ...x, ...patch } : x)) }, [], toast);
+  };
+  const moveEx = (d: number) => {
+    const cur = c.latest().sessions.find((x) => x.id === s.id)!;
+    const arr = [...cur.exercises]; const j = idx + d; if (j < 0 || j >= arr.length) return;
+    [arr[idx], arr[j]] = [arr[j], arr[idx]];
+    saveSession(c, { ...cur, exercises: arr });
+  };
+  const prevText = prev.length ? prev.map((p) => `${fmt(p.weight, 2)}×${p.reps}${p.side !== 'both' ? p.side : ''}`).join(', ') : 'No previous sets';
+  const rows: { index: number; side: SetLog['side']; warm: boolean }[] = [];
+  for (let i = 0; i < se.warmups; i++) rows.push({ index: i, side: sides[0] === 'both' ? 'both' : 'both', warm: true });
+  for (let i = 0; i < se.sets + se.extraSets; i++) for (const sd of sides) rows.push({ index: i, side: sd, warm: false });
+  const equipChanged = prev.length > 0 && (() => {
+    const ps = c.data.sessions.find((x) => x.id === prev[0].sessionId);
+    const pse = ps?.exercises.find((x) => x.id === prev[0].sessionExerciseId);
+    const curEq = [ex.machineName, ex.grip, ex.seat].filter(Boolean).join(' · ');
+    return pse && pse.equipment !== curEq ? pse.equipment || 'none noted' : null;
+  })();
+  return (
+    <section className={cx('exblock', open && 'open', se.skipped && 'skipped', complete && 'complete')} data-testid={`ex-${ex.id}`}>
+      <button type="button" className="exhead" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="exname"><b>{ex.name}</b><small>{se.sets}×{se.repMin}–{se.repMax}{se.refNote && !prev.length ? ` · start ${se.refNote}` : ''}{se.skipped ? ' · skipped' : ''}</small></span>
+        <span className={cx('excount', complete && 'ok')}>{complete ? <Icon name="check" size={18} /> : null}{doneCount}/{se.sets * sides.length}</span>
+      </button>
+      {open && !se.skipped && (
+        <div className="exbody">
+          <p className="prev" data-testid="prev-sets"><span className="k">Previous</span> {prevText}</p>
+          <p className="muted small">{LOAD_LABEL[ex.loadType]}{ex.unilateral ? ' · log each side' : ''}{[ex.machineName, ex.grip, ex.seat].filter(Boolean).length ? ` · ${[ex.machineName, ex.grip, ex.seat && `seat ${ex.seat}`].filter(Boolean).join(' · ')}` : ''}</p>
+          {equipChanged && <p className="warn small">Equipment changed since last time (was: {equipChanged}). Compare loads with care.</p>}
+          {ex.approvedNext && <p className="accent small">Approved target: {fmtW(ex.approvedNext.weight)}{ex.approvedNext.reps ? ` × ${ex.approvedNext.reps}` : ''}</p>}
+          {flagged && <p className="warn small" data-testid="flag-note">Symptom flagged recently — progression paused for this movement. Stop if it provokes symptoms; get assessed if they recur.</p>}
+          <div className="sethdr"><span>Set</span><span>lb</span><span /><span>Reps</span>{<span>RIR</span>}<span /></div>
+          {rows.map((rw) => {
+            const lg = logs.find((l) => l.warmup === rw.warm && l.index === rw.index && l.side === rw.side);
+            return <SetRow key={`${rw.warm ? 'w' : 's'}${rw.index}${rw.side}`} s={s} se={se} ex={ex} index={rw.index} side={rw.side} warm={rw.warm} logged={lg}
+              sugg={suggestFor(c, s, se, ex, prev, logs, rw.index, rw.side, rw.warm)} />;
+          })}
+          {complete && <ProgressionPanel s={s} se={se} ex={ex} logs={working} flagged={flagged} mutate={mutate} />}
+          <div className="exactions">
+            <Btn small onClick={() => mutate({ warmups: se.warmups + 1 })} testid="add-warmup">+ Warm-up</Btn>
+            <Btn small onClick={() => mutate({ extraSets: se.extraSets + 1 })} testid="add-set">+ Set</Btn>
+            {se.extraSets > 0 && <Btn small kind="ghost" onClick={() => mutate({ extraSets: se.extraSets - 1 })}>− Set</Btn>}
+            <Btn small onClick={() => setHow(!how)} testid="howto-toggle"><Icon name="info" size={18} /> How to</Btn>
+            <Btn small onClick={() => c.openModal({ title: `Flag ${ex.name}`, body: () => <SymptomSheet s={s} exerciseId={ex.id} /> })} testid="flag-btn"><Icon name="flag" size={18} /> Pain/tingling</Btn>
+            <Btn small onClick={() => c.openModal({ title: `Swap ${ex.name}`, body: () => <SwapSheet s={s} se={se} /> })} testid="swap-btn"><Icon name="swap" size={18} /> Swap</Btn>
+            <Btn small kind="ghost" onClick={() => mutate({ skipped: true }, `Skipped ${ex.name}`)} testid="skip-ex">Skip</Btn>
+            <IconBtn icon="up" label="Move exercise up" onClick={() => moveEx(-1)} />
+            <IconBtn icon="down" label="Move exercise down" onClick={() => moveEx(1)} />
+          </div>
+          {how && <HowTo ex={ex} />}
+        </div>
+      )}
+      {open && se.skipped && <div className="exbody"><Btn small onClick={() => mutate({ skipped: false })}>Unskip</Btn></div>}
+    </section>
+  );
+}
+
+export function progressionFor(c: ReturnType<typeof useApp>, se: SessionExercise, ex: Exercise, logs: SetLog[], flagged: boolean) {
+  const ordered = logs.filter((l) => !l.warmup && l.index < se.sets).sort((a, b) => a.index - b.index || (a.side < b.side ? -1 : 1));
+  const res = progression({
+    repMin: se.repMin, repMax: se.repMax, prescribedSets: ordered.length, increment: ex.increment || 5, bodyweight: ex.loadType === 'bodyweight',
+    symptomFlagged: flagged, formClean: se.formClean,
+    workingSets: ordered.map((l) => ({ weight: l.weight, reps: l.reps, rir: l.rir ?? (se.formClean === true ? 1 : se.formClean === false ? 0 : null) })),
+  });
+  void c;
+  return { res, ordered };
+}
+
+const isFlagged = (c: ReturnType<typeof useApp>, exerciseId: string, date: string) =>
+  c.data.symptoms.some((y) => y.exerciseId === exerciseId && diffDays(date, y.date) <= 14 && diffDays(date, y.date) >= 0);
+
+function ProgressionPanel({ se, ex, logs, flagged, mutate }: { s: Session; se: SessionExercise; ex: Exercise; logs: SetLog[]; flagged: boolean; mutate: (p: Partial<SessionExercise>, t?: string) => void }) {
+  const c = useApp();
+  const { res, ordered } = progressionFor(c, se, ex, logs, flagged);
+  const approve = (weight: number, reps: number | null) => {
+    c.commit([{ store: 'exercises', put: { ...ex, approvedNext: { weight, reps, approvedAt: Date.now() }, updatedAt: Date.now() } }]);
+    mutate({ progressionDecision: 'approved' }, 'Next-session target approved');
+  };
+  return (
+    <div className="progress-panel" data-testid="progression">
+      {res.kind === 'suppressed' && <p className="warn">{res.reason} Stop the movement that provokes it. If symptoms recur, get assessed by a qualified clinician.</p>}
+      {res.kind === 'ask' && (
+        <div data-testid="prog-ask"><p>Top of the range on every set. Clean form and at least 1 rep left in reserve on each?</p>
+          <div className="row2"><Btn onClick={() => mutate({ formClean: true })} testid="form-yes">Yes, clean</Btn><Btn kind="ghost" onClick={() => mutate({ formClean: false })} testid="form-no">No / grinding</Btn></div></div>
+      )}
+      {res.kind === 'repeat' && <p data-testid="prog-repeat"><b>Next time: repeat.</b> {res.reason}</p>}
+      {res.kind === 'increase' && (se.progressionDecision ? <p className="accent" data-testid="prog-decided">{se.progressionDecision === 'approved' ? `Approved: ${fmtW(res.weight)} next session.` : 'Kept current load.'}</p> : (
+        <div data-testid="prog-increase"><p><b>Suggest {fmtW(res.weight)} next time</b> (+{ex.increment} lb). {res.reason}</p>
+          <div className="row2"><Btn kind="primary" onClick={() => approve(res.weight, null)} testid="prog-approve">Approve</Btn><Btn kind="ghost" onClick={() => mutate({ progressionDecision: 'declined' })}>Not yet</Btn></div></div>))}
+      {res.kind === 'reps' && (se.progressionDecision ? <p className="accent">Target noted.</p> : (
+        <div><p><b>Aim for {res.reps} reps per set next time.</b> {res.reason}</p>
+          <div className="row2"><Btn kind="primary" onClick={() => approve(ordered[0].weight, res.reps)}>Approve</Btn><Btn kind="ghost" onClick={() => mutate({ progressionDecision: 'declined' })}>Not yet</Btn></div></div>))}
+    </div>
+  );
+}
+
+function HowTo({ ex }: { ex: Exercise }) {
+  const c = useApp();
+  const h = ex.howTo;
+  return (
+    <div className="howto" data-testid="howto">
+      <p><span className="k">Setup</span> {h.setup || '—'}</p>
+      <ul><li>{h.cue1 || '—'}</li><li>{h.cue2 || '—'}</li></ul>
+      <p><span className="k">Common mistake</span> {h.mistake || '—'}</p>
+      {h.link ? <p><a href={h.link} target="_blank" rel="noopener noreferrer">Demonstration (your saved link)</a></p> : <p className="muted small">No demo link saved. Add one you've verified.</p>}
+      <Btn small kind="ghost" onClick={() => c.openModal({ title: 'Edit exercise', body: () => <ExerciseEditor ex={ex} /> })}><Icon name="edit" size={18} /> Edit</Btn>
+    </div>
+  );
+}
+
+function SymptomSheet({ s, exerciseId }: { s: Session | null; exerciseId: string | null }) {
+  const c = useApp();
+  const [kind, setKind] = useState<Symptom['kind']>('pain');
+  const [loc, setLoc] = useState('Wrist');
+  const [other, setOther] = useState('');
+  const [notes, setNotes] = useState('');
+  const save = async () => {
+    const y: Symptom = { id: uid('sy-'), date: s?.date ?? c.activeDate, sessionId: s?.id ?? null, exerciseId, kind, location: loc === 'Other' ? other || 'Other' : loc, notes, createdAt: Date.now() };
+    const ops: Op[] = [{ store: 'symptoms', put: y }];
+    const ex = exerciseId ? exOf(c, exerciseId) : null;
+    if (ex?.approvedNext) ops.push({ store: 'exercises', put: { ...ex, approvedNext: null } });
+    if (await c.commit(ops, { toast: 'Flag saved — progression paused for this movement', undo: true })) c.closeModal();
+  };
+  return (
+    <div className="sheet-form" data-testid="symptom-sheet">
+      <Seg label="Symptom" value={kind} onChange={setKind} options={[{ v: 'pain', l: 'Pain' }, { v: 'tingling', l: 'Tingling' }, { v: 'numbness', l: 'Numbness' }]} />
+      <div className="chips">{['Wrist', 'Fingers', 'Back', 'Elbow', 'Shoulder', 'Knee', 'Other'].map((l) => (
+        <button key={l} type="button" className={cx('chip', loc === l && 'on')} aria-pressed={loc === l} onClick={() => setLoc(l)}>{l}</button>))}</div>
+      {loc === 'Other' && <input className="inp" aria-label="Location" placeholder="Where?" value={other} onChange={(e: { target: HTMLInputElement }) => setOther(e.target.value)} />}
+      <textarea className="inp" rows={2} aria-label="Notes" placeholder="Notes (left/right, which set, what it felt like)" value={notes} onChange={(e: { target: HTMLTextAreaElement }) => setNotes(e.target.value)} />
+      <p className="notice-text">Stop the movement that provokes it. If symptoms recur, get assessed by a doctor or physio. This app doesn't diagnose, and it won't raise the load on a flagged movement.</p>
+      <Btn kind="primary" block onClick={save} testid="symptom-save">Save flag</Btn>
+    </div>
+  );
+}
+
+function ExercisePicker({ onPick, exclude }: { onPick: (id: string) => void; exclude?: string }) {
+  const c = useApp();
+  const [q, setQ] = useState('');
+  const list = c.data.exercises.filter((e) => !e.archived && e.id !== exclude && e.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <>
+      <input className="inp" placeholder="Search exercises" aria-label="Search exercises" value={q} onChange={(e: { target: HTMLInputElement }) => setQ(e.target.value)} />
+      <ul className="list scroll">{list.map((e) => <li key={e.id}><button type="button" className="rowbtn" onClick={() => onPick(e.id)} data-testid={`pick-${e.id}`}><span><b>{e.name}</b><small>{e.loadType}</small></span></button></li>)}</ul>
+      <Btn small kind="ghost" onClick={() => c.openModal({ title: 'New exercise', body: () => <ExerciseEditor /> })}><Icon name="plus" size={18} /> New exercise</Btn>
+    </>
+  );
+}
+
+function SwapSheet({ s, se }: { s: Session; se: SessionExercise }) {
+  const c = useApp();
+  const [pick, setPick] = useState<string | null>(null);
+  const hasLogs = c.data.sets.some((x) => x.sessionExerciseId === se.id);
+  const apply = async (future: boolean) => {
+    if (!pick) return;
+    const cur = c.latest().sessions.find((x) => x.id === s.id)!;
+    const ex = exOf(c, pick)!;
+    const ops: Op[] = [];
+    const eq = [ex.machineName, ex.grip, ex.seat].filter(Boolean).join(' · ');
+    const exercises = hasLogs
+      ? [...cur.exercises.map((x) => (x.id === se.id ? { ...x, skipped: false } : x)), { ...se, id: uid('se-'), exerciseId: pick, done: false, formClean: null, progressionDecision: null, warmups: 0, extraSets: 0, equipment: eq }]
+      : cur.exercises.map((x) => (x.id === se.id ? { ...x, exerciseId: pick, equipment: eq, formClean: null, progressionDecision: null } : x));
+    ops.push({ store: 'sessions', put: { ...cur, exercises, updatedAt: Date.now() } });
+    if (future) {
+      const from = addDays(s.date, 1);
+      ops.push(programChange(c, from, (p) => {
+        const day = p.days[String(s.weekday)];
+        day.items = day.items.map((it) => (it.exerciseId === se.exerciseId ? { ...it, exerciseId: pick } : it));
+      }, `Swapped ${exOf(c, se.exerciseId)?.name} → ${ex.name}`));
+    }
+    if (await c.commit(ops, { toast: future ? `Swapped today and in the template from ${fmtDate(addDays(s.date, 1))}` : 'Swapped for today only', undo: true })) c.closeModal();
+  };
+  if (!pick) return <div className="sheet-form"><ExercisePicker onPick={setPick} exclude={se.exerciseId} /></div>;
+  return (
+    <div className="sheet-form" data-testid="swap-scope">
+      <p>Swap to <b>{exOf(c, pick)?.name}</b>{hasLogs ? ' (logged sets stay with the original exercise)' : ''}.</p>
+      <Btn block onClick={() => apply(false)} testid="swap-today">Today only</Btn>
+      <Btn block onClick={() => apply(true)} testid="swap-future">Today and from next session onward</Btn>
+      <p className="muted small">Past sessions are never changed.</p>
+    </div>
+  );
+}
+
+/* ---------------- Active session ---------------- */
+function RunLog({ s }: { s: Session }) {
+  const c = useApp();
+  const run = s.run ?? { minutes: null, distance: null, effort: null, kind: 'run' as const };
+  const set = (p: Partial<NonNullable<Session['run']>>) => { const cur = c.latest().sessions.find((x) => x.id === s.id)!; saveSession(c, { ...cur, run: { ...run, ...p } }); };
+  return (
+    <Card title="Recovery">
+      <p className="muted small">Easy run 15–25 min + mobility 5–10 min. A walk or rest is fine too.</p>
+      <Seg label="Activity" value={run.kind} onChange={(k) => set({ kind: k })} options={[{ v: 'run', l: 'Run' }, { v: 'walk', l: 'Walk' }, { v: 'rest', l: 'Rest' }]} />
+      {run.kind !== 'rest' && <div className="grid2">
+        <Field label="Minutes"><input className="inp" inputMode="numeric" aria-label="Minutes" defaultValue={str(run.minutes)} onBlur={(e: { target: HTMLInputElement }) => set({ minutes: parseNum(e.target.value) })} data-testid="run-min" /></Field>
+        <Field label="Distance (mi, optional)"><input className="inp" inputMode="decimal" aria-label="Distance" defaultValue={str(run.distance)} onBlur={(e: { target: HTMLInputElement }) => set({ distance: parseNum(e.target.value) })} /></Field>
+        <div className="field span2"><span className="field-l">Effort</span><Scale label="Effort" value={run.effort} onSave={(n) => set({ effort: n })} /></div>
+      </div>}
+      <Field label="Notes (mobility etc.)"><TextInput label="Session notes" value={s.notes} onSave={(t) => { const cur = c.latest().sessions.find((x) => x.id === s.id)!; saveSession(c, { ...cur, notes: t }); }} /></Field>
+    </Card>
+  );
+}
+
+function ActiveSession({ s }: { s: Session }) {
+  const c = useApp();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [tick, setTick] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setTick(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const logs = c.data.sets.filter((x) => x.sessionId === s.id);
+  const working = logs.filter((x) => !x.warmup).length;
+  const currentId = s.exercises.find((se) => {
+    if (se.skipped) return false;
+    const ex = exOf(c, se.exerciseId); const sides = ex?.unilateral ? 2 : 1;
+    return logs.filter((l) => l.sessionExerciseId === se.id && !l.warmup && l.index < se.sets).length < se.sets * sides;
+  })?.id ?? null;
+  // Keep the exercise you just finished open while resting or while it needs a decision; otherwise advance.
+  const lastLog = [...logs].sort((a, b) => b.completedAt - a.completedAt)[0];
+  const lastSe = lastLog ? s.exercises.find((x) => x.id === lastLog.sessionExerciseId) : undefined;
+  let hold: string | null = null;
+  if (lastSe && lastSe.id !== currentId) {
+    const ex = exOf(c, lastSe.exerciseId);
+    if (ex) {
+      const { res } = progressionFor(c, lastSe, ex, logs.filter((l) => l.sessionExerciseId === lastSe.id), isFlagged(c, ex.id, s.date));
+      const needs = res.kind === 'ask' || ((res.kind === 'increase' || res.kind === 'reps') && !lastSe.progressionDecision);
+      if (needs || (s.restEndsAt != null && s.restEndsAt > tick)) hold = lastSe.id;
+    }
+  }
+  const shown = openId ?? hold ?? currentId;
+  const finish = async () => {
+    const msg = s.type === 'lift' ? `Finish with ${working} working set${working === 1 ? '' : 's'} logged?${s.exercises.some((x) => x.id === currentId) ? ' Unfinished exercises are saved as partial.' : ''}` : 'Finish this session?';
+    if (!confirm(msg)) return;
+    const ops: Op[] = [{ store: 'sessions', put: { ...s, status: 'finished', finishedAt: Date.now(), restEndsAt: null, drafts: {}, updatedAt: Date.now() } }];
+    for (const se of s.exercises) {
+      const ex = exOf(c, se.exerciseId);
+      if (ex?.approvedNext && logs.some((l) => l.sessionExerciseId === se.id && !l.warmup && l.weight >= ex.approvedNext!.weight && (ex.approvedNext!.reps == null || l.reps >= ex.approvedNext!.reps)) && se.progressionDecision == null)
+        ops.push({ store: 'exercises', put: { ...ex, approvedNext: null } });
+    }
+    if (await c.commit(ops, { toast: 'Session saved', undo: true })) c.setTab('train');
+  };
+  const discard = async () => {
+    if (!confirm(`Discard this session and its ${logs.length} logged set(s)? This can be undone for a few seconds.`)) return;
+    c.commit([{ store: 'sessions', del: s.id }, ...logs.map((l) => ({ store: 'sets' as const, del: l.id }))], { toast: 'Session discarded', undo: true });
+  };
+  const addEx = () => c.openModal({ title: 'Add exercise', body: () => <div className="sheet-form"><ExercisePicker onPick={async (id) => {
+    const cur = c.latest().sessions.find((x) => x.id === s.id)!; const ex = exOf(c, id)!;
+    const se: SessionExercise = { id: uid('se-'), exerciseId: id, sets: 3, repMin: 8, repMax: 12, refNote: '', refWeight: null, skipped: false, done: false, formClean: null, progressionDecision: null, warmups: 0, extraSets: 0, equipment: [ex.machineName, ex.grip, ex.seat].filter(Boolean).join(' · ') };
+    if (await saveSession(c, { ...cur, exercises: [...cur.exercises, se] }, [], `Added ${ex.name} (today only)`)) { c.closeModal(); setOpenId(se.id); }
+  }} /></div> });
+  return (
+    <div data-testid="active-session">
+      <div className="sess-head">
+        <div><span className="k">{fmtDate(s.date, { weekday: true })} · {mmss((tick - s.startedAt) / 1000)} elapsed</span><h2>{s.title}</h2>
+          {s.type === 'lift' && <span className="k" data-testid="working-count">{working} working sets</span>}</div>
+        <Btn kind="primary" onClick={finish} testid="finish">Finish</Btn>
+      </div>
+      {s.type === 'run' ? <RunLog s={s} /> : s.exercises.map((se, i) => (
+        <ExerciseBlock key={se.id} s={s} se={se} idx={i} open={shown === se.id} setOpen={(b) => setOpenId(b ? se.id : '__none')} />
+      ))}
+      {s.type === 'lift' && <Btn block onClick={addEx} testid="add-exercise"><Icon name="plus" /> Add exercise</Btn>}
+      <Btn block kind="ghost" onClick={discard}>Discard session</Btn>
+    </div>
+  );
+}
+
+/* ---------------- Week ---------------- */
+function MoveSheet({ date }: { date: string }) {
+  const c = useApp();
+  const [to, setTo] = useState(addDays(date, 1));
+  const { weekday: wd, plan } = planFor(c.data.programs, c.data.overrides, date);
+  const go = async () => {
+    if (to === date) return;
+    const ops: Op[] = [
+      { store: 'overrides', put: { id: date, weekday: null, note: `Moved to ${to}`, createdAt: Date.now() } },
+      { store: 'overrides', put: { id: to, weekday: wd, note: `Moved from ${date}`, createdAt: Date.now() } },
+    ];
+    if (await c.commit(ops, { toast: `${plan.title} moved to ${fmtDate(to, { weekday: true })}`, undo: true })) c.closeModal();
+  };
+  return (
+    <div className="sheet-form">
+      <p>Move <b>{plan.title}</b> from {fmtDate(date, { weekday: true })} to:</p>
+      <input className="inp" type="date" aria-label="Move to date" value={to} onChange={(e: { target: HTMLInputElement }) => e.target.value && setTo(e.target.value)} data-testid="move-to" />
+      <p className="muted small">Only these two dates change. Every other week stays on its normal schedule. Whatever was planned on the new date is replaced for that day.</p>
+      <Btn kind="primary" block onClick={go} testid="move-go">Move</Btn>
+    </div>
+  );
+}
+
+function WeekView() {
+  const c = useApp();
+  const [ws, setWs] = useState(weekStart(c.today));
+  const act = activeSession(c);
+  return (
+    <>
+      <div className="datebar">
+        <IconBtn icon="left" label="Previous week" onClick={() => setWs(addDays(ws, -7))} />
+        <div className="datebar-mid"><strong>{ws === weekStart(c.today) ? 'This week' : `Week of ${fmtDate(ws)}`}</strong><span>{fmtDate(ws)} – {fmtDate(addDays(ws, 6), { year: true })}</span></div>
+        <IconBtn icon="right" label="Next week" onClick={() => setWs(addDays(ws, 7))} />
+      </div>
+      <Card>
+        <ul className="list week">{[0, 1, 2, 3, 4, 5, 6].map((i) => {
+          const d = addDays(ws, i);
+          const { plan, moved } = planFor(c.data.programs, c.data.overrides, d);
+          const ss = c.data.sessions.filter((x) => x.date === d);
+          const st = ss.find((x) => x.status === 'active') ? 'active' : ss.find((x) => x.status === 'finished') ? 'done' : ss.find((x) => x.status === 'skipped') ? 'skipped' : '';
+          return (
+            <li key={d} className={cx('weekday', d === c.today && 'today')} data-testid={`week-${d}`}>
+              <div className="wd"><b>{dayName(weekday(d))}</b><small>{fmtDate(d)}</small></div>
+              <div className="grow"><b>{plan.title}</b>{moved && <small className="pill">moved</small>}{st && <small className={cx('pill', st === 'done' && 'ok')}>{st}</small>}</div>
+              <div className="wkact">
+                {plan.type !== 'rest' && !ss.length && !act && <Btn small kind="primary" onClick={() => startSession(c, d)} testid={`start-${d}`}>Start</Btn>}
+                {plan.type !== 'rest' && !ss.length && <IconBtn icon="cal" label={`Move ${plan.title}`} onClick={() => c.openModal({ title: 'Move session', body: () => <MoveSheet date={d} /> })} testid={`move-${d}`} />}
+                {plan.type !== 'rest' && !ss.length && d <= c.today && <Btn small kind="ghost" onClick={() => { const sk = buildSession(c, d); c.commit([{ store: 'sessions', put: { ...sk, status: 'skipped', finishedAt: Date.now() } }], { toast: 'Marked skipped', undo: true }); }}>Skip</Btn>}
+                {moved && !ss.length && <Btn small kind="ghost" onClick={() => c.commit([{ store: 'overrides', del: d }], { toast: 'Reset to default', undo: true })}>Reset</Btn>}
+              </div>
+            </li>
+          );
+        })}</ul>
+      </Card>
+      <p className="muted small">Rest days never count as missed lifts.</p>
+    </>
+  );
+}
+
+/* ---------------- History ---------------- */
+function SessionDetail({ id }: { id: string }) {
+  const c = useApp();
+  const s = c.data.sessions.find((x) => x.id === id);
+  if (!s) return <Empty>Session deleted.</Empty>;
+  const sets = c.data.sets.filter((x) => x.sessionId === id);
+  return (
+    <div className="sheet-form">
+      <p className="muted">{fmtDate(s.date, { weekday: true, year: true })} · {s.status}{s.finishedAt ? ` · ${Math.round((s.finishedAt - s.startedAt) / 60000)} min` : ''}</p>
+      {s.run && <p>{s.run.kind}: {s.run.minutes ?? '—'} min · {s.run.distance ?? '—'} mi · effort {s.run.effort ?? '—'}</p>}
+      {s.exercises.map((se) => {
+        const ss = sets.filter((x) => x.sessionExerciseId === se.id).sort((a, b) => Number(b.warmup) - Number(a.warmup) || a.index - b.index);
+        return (
+          <div key={se.id} className="hist-ex"><b>{exOf(c, se.exerciseId)?.name}</b>{se.skipped && <small> · skipped</small>}
+            {ss.map((x) => <HistSet key={x.id} set={x} />)}
+          </div>
+        );
+      })}
+      {s.status !== 'active' && <Btn kind="ghost" onClick={async () => { if (await c.commit([{ store: 'sessions', put: { ...s, status: 'active', finishedAt: null } }], { toast: 'Session reopened' })) { c.closeModal(); c.setTab('train'); } }} testid="reopen">Reopen session</Btn>}
+      <Btn kind="danger" onClick={async () => { if (confirm('Delete this session and all its sets?') && await c.commit([{ store: 'sessions', del: s.id }, ...sets.map((x) => ({ store: 'sets' as const, del: x.id }))], { toast: 'Session deleted', undo: true })) c.closeModal(); }}>Delete session</Btn>
+    </div>
+  );
+}
+
+function HistSet({ set }: { set: SetLog }) {
+  const c = useApp();
+  return (
+    <div className="hist-set">
+      <span>{set.warmup ? 'W' : set.index + 1}{set.side !== 'both' ? set.side : ''}</span>
+      <input className="inp setin" inputMode="decimal" aria-label="Weight" defaultValue={str(set.weight)} onBlur={(e: { target: HTMLInputElement }) => { const n = parseNum(e.target.value); if (n != null && n !== set.weight) c.commit([{ store: 'sets', put: { ...set, weight: n, updatedAt: Date.now() } }], { toast: 'Corrected', undo: true }); }} />
+      <span>×</span>
+      <input className="inp setin" inputMode="numeric" aria-label="Reps" defaultValue={str(set.reps)} onBlur={(e: { target: HTMLInputElement }) => { const n = parseNum(e.target.value); if (n != null && n > 0 && n !== set.reps) c.commit([{ store: 'sets', put: { ...set, reps: n, updatedAt: Date.now() } }], { toast: 'Corrected', undo: true }); }} />
+      <IconBtn icon="trash" label="Delete set" onClick={() => c.commit([{ store: 'sets', del: set.id }], { toast: 'Set deleted', undo: true })} />
+    </div>
+  );
+}
+
+function HistoryView() {
+  const c = useApp();
+  const [exId, setExId] = useState('');
+  const sessions = c.data.sessions.filter((s) => s.status !== 'active').sort((a, b) => (a.date === b.date ? b.startedAt - a.startedAt : a.date < b.date ? 1 : -1));
+  const exSets = exId ? c.data.sets.filter((x) => x.exerciseId === exId && !x.warmup) : [];
+  const byDate = new Map<string, SetLog[]>();
+  for (const x of exSets.sort((a, b) => a.index - b.index)) byDate.set(x.date, [...(byDate.get(x.date) ?? []), x]);
+  const used = [...new Set(c.data.sets.map((x) => x.exerciseId))];
+  return (
+    <>
+      <Card title="Exercise history">
+        <select className="inp" aria-label="Exercise" value={exId} onChange={(e: { target: HTMLSelectElement }) => setExId(e.target.value)}>
+          <option value="">Choose an exercise…</option>
+          {used.map((id) => <option key={id} value={id}>{exOf(c, id)?.name ?? id}</option>)}
+        </select>
+        {exId && <ul className="list">{[...byDate.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([d, ss]) => (
+          <li key={d}><span className="grow"><b>{fmtDate(d, { weekday: true })}</b><small> {ss.map((x) => `${fmt(x.weight, 2)}×${x.reps}${x.side !== 'both' ? x.side : ''}`).join(', ')}</small></span></li>))}</ul>}
+      </Card>
+      <Card title="Sessions">
+        {!sessions.length ? <Empty>No sessions yet. Your first one shows up here when you finish it.</Empty> : (
+          <ul className="list">{sessions.map((s) => {
+            const n = c.data.sets.filter((x) => x.sessionId === s.id && !x.warmup).length;
+            return <li key={s.id}><button type="button" className="rowbtn" onClick={() => c.openModal({ title: s.title, body: () => <SessionDetail id={s.id} /> })}>
+              <span><b>{s.title}</b><small>{fmtDate(s.date, { weekday: true })} · {s.status}</small></span><span>{s.type === 'lift' ? `${n} sets` : s.run?.kind ?? ''}</span></button></li>;
+          })}</ul>
+        )}
+      </Card>
+    </>
+  );
+}
+
+/* ---------------- Program editor ---------------- */
+export function ExerciseEditor({ ex }: { ex?: Exercise }) {
+  const c = useApp();
+  const [e, setE] = useState<Exercise>(ex ?? { id: uid('ex-'), name: '', kind: 'isolation', loadType: 'machine', increment: 5, unilateral: false, machineName: '', grip: '', seat: '',
+    howTo: { setup: '', cue1: '', cue2: '', mistake: '', link: '' }, approvedNext: null, archived: false, createdAt: Date.now(), updatedAt: Date.now() });
+  const u = (p: Partial<Exercise>) => setE({ ...e, ...p });
+  const hu = (p: Partial<Exercise['howTo']>) => setE({ ...e, howTo: { ...e.howTo, ...p } });
+  const linkOk = !e.howTo.link || /^https:\/\/\S+$/.test(e.howTo.link);
+  const save = async () => { if (!e.name.trim() || !linkOk) return; if (await c.commit([{ store: 'exercises', put: { ...e, name: e.name.trim(), updatedAt: Date.now() } }], { toast: 'Exercise saved' })) c.closeModal(); };
+  const inp = (label: string, v: string, f: (s: string) => void, ph = '') => <Field label={label}><input className="inp" aria-label={label} placeholder={ph} value={v} onChange={(x: { target: HTMLInputElement }) => f(x.target.value)} /></Field>;
+  return (
+    <div className="sheet-form">
+      {inp('Name', e.name, (s) => u({ name: s }))}
+      <div className="grid2">
+        <Field label="Load type"><select className="inp" aria-label="Load type" value={e.loadType} onChange={(x: { target: HTMLSelectElement }) => u({ loadType: x.target.value as LoadType })}>
+          {Object.entries(LOAD_LABEL).map(([k, l]) => <option key={k} value={k}>{k} — {l}</option>)}</select></Field>
+        <Field label="Smallest increment (lb)"><input className="inp" inputMode="decimal" aria-label="Increment" value={str(e.increment)} onChange={(x: { target: HTMLInputElement }) => u({ increment: parseNum(x.target.value) ?? 0 })} /></Field>
+        <Field label="Type / rest"><select className="inp" aria-label="Kind" value={e.kind} onChange={(x: { target: HTMLSelectElement }) => u({ kind: x.target.value as Exercise['kind'] })}>
+          <option value="compound">Compound ({c.profile.restCompoundSec}s rest)</option><option value="isolation">Isolation ({c.profile.restIsolationSec}s rest)</option></select></Field>
+        <div className="field"><span className="field-l">Sides</span><Toggle checked={e.unilateral} onChange={(b) => u({ unilateral: b })} label="Log left/right separately" /></div>
+        {inp('Machine', e.machineName, (s) => u({ machineName: s }), "e.g. Hammer Strength")}
+        {inp('Grip', e.grip, (s) => u({ grip: s }))}
+        {inp('Seat setting', e.seat, (s) => u({ seat: s }))}
+      </div>
+      <p className="sect">How to</p>
+      {inp('Setup', e.howTo.setup, (s) => hu({ setup: s }))}
+      {inp('Cue 1', e.howTo.cue1, (s) => hu({ cue1: s }))}
+      {inp('Cue 2', e.howTo.cue2, (s) => hu({ cue2: s }))}
+      {inp('Common mistake', e.howTo.mistake, (s) => hu({ mistake: s }))}
+      {inp('Demo link (verified, https)', e.howTo.link, (s) => hu({ link: s.trim() }), 'https://…')}
+      {!linkOk && <p className="err">Link must start with https://</p>}
+      <div className="row2">
+        {ex && <Btn kind="danger" onClick={async () => { if (await c.commit([{ store: 'exercises', put: { ...e, archived: !e.archived } }], { toast: e.archived ? 'Restored' : 'Archived (history kept)', undo: true })) c.closeModal(); }}>{e.archived ? 'Restore' : 'Archive'}</Btn>}
+        <Btn kind="primary" block onClick={save} disabled={!e.name.trim() || !linkOk}>Save</Btn>
+      </div>
+    </div>
+  );
+}
+
+function ProgramEditor() {
+  const c = useApp();
+  const [wd, setWd] = useState(String(weekday(c.today) === 0 ? 1 : weekday(c.today)));
+  const prog = programOn(c.data.programs, addDays(c.today, 1)) ?? c.data.programs[0];
+  const [day, setDay] = useState<DayPlan>(() => JSON.parse(JSON.stringify(prog.days[wd])));
+  const [from, setFrom] = useState(templateEffectiveDefault(c));
+  const [dirty, setDirty] = useState(false);
+  const pickDay = (k: string) => { if (dirty && !confirm('Discard unsaved changes to this day?')) return; setWd(k); setDay(JSON.parse(JSON.stringify(prog.days[k]))); setDirty(false); };
+  const upd = (d: DayPlan) => { setDay(d); setDirty(true); };
+  const item = (i: number, p: Partial<PlanItem>) => upd({ ...day, items: day.items.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+  const move = (i: number, d: number) => { const a = [...day.items]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; upd({ ...day, items: a }); };
+  const valid = day.items.every((x) => x.sets > 0 && x.repMin > 0 && x.repMax >= x.repMin) && day.title.trim();
+  const save = async () => {
+    if (!valid) return;
+    const op = programChange(c, from, (p) => { p.days[wd] = day; }, `Edited ${dayName(Number(wd), true)}`);
+    if (await c.commit([op], { toast: `Template saved from ${fmtDate(from, { weekday: true })} — earlier sessions unchanged`, undo: true })) setDirty(false);
+  };
+  const versions = [...c.data.programs].sort((a, b) => b.createdAt - a.createdAt).slice(0, 6);
+  return (
+    <>
+      <div className="chips daypick">{['1', '2', '3', '4', '5', '6', '0'].map((k) => <button key={k} type="button" className={cx('chip', wd === k && 'on')} onClick={() => pickDay(k)} aria-pressed={wd === k}>{dayName(Number(k))}</button>)}</div>
+      <Card>
+        <div className="grid2">
+          <Field label="Day title"><input className="inp" aria-label="Day title" value={day.title} onChange={(e: { target: HTMLInputElement }) => upd({ ...day, title: e.target.value })} /></Field>
+          <Field label="Type"><select className="inp" aria-label="Day type" value={day.type} onChange={(e: { target: HTMLSelectElement }) => upd({ ...day, type: e.target.value as DayPlan['type'] })}>
+            <option value="lift">Lift</option><option value="run">Run / recovery</option><option value="rest">Rest</option></select></Field>
+        </div>
+        {day.type === 'lift' && <ul className="list">{day.items.map((it, i) => (
+          <li key={i} className="plan-item">
+            <div className="row-actions"><b className="grow">{exOf(c, it.exerciseId)?.name ?? '?'}</b>
+              <IconBtn icon="up" label="Move up" onClick={() => move(i, -1)} /><IconBtn icon="down" label="Move down" onClick={() => move(i, 1)} />
+              <IconBtn icon="swap" label="Change exercise" onClick={() => c.openModal({ title: 'Choose exercise', body: () => <div className="sheet-form"><ExercisePicker onPick={(id) => { item(i, { exerciseId: id }); c.closeModal(); }} /></div> })} />
+              <IconBtn icon="trash" label="Remove" onClick={() => upd({ ...day, items: day.items.filter((_, j) => j !== i) })} /></div>
+            <div className="grid4">
+              <Field label="Sets"><input className="inp" inputMode="numeric" aria-label="Sets" value={str(it.sets)} onChange={(e: { target: HTMLInputElement }) => item(i, { sets: parseNum(e.target.value) ?? 0 })} /></Field>
+              <Field label="Min reps"><input className="inp" inputMode="numeric" aria-label="Min reps" value={str(it.repMin)} onChange={(e: { target: HTMLInputElement }) => item(i, { repMin: parseNum(e.target.value) ?? 0 })} /></Field>
+              <Field label="Max reps"><input className="inp" inputMode="numeric" aria-label="Max reps" value={str(it.repMax)} onChange={(e: { target: HTMLInputElement }) => item(i, { repMax: parseNum(e.target.value) ?? 0 })} /></Field>
+              <Field label="Start lb"><input className="inp" inputMode="decimal" aria-label="Starting reference weight" value={str(it.refWeight)} onChange={(e: { target: HTMLInputElement }) => item(i, { refWeight: parseNum(e.target.value) })} /></Field>
+            </div>
+          </li>))}</ul>}
+        {day.type === 'lift' && <Btn small onClick={() => c.openModal({ title: 'Add exercise', body: () => <div className="sheet-form"><ExercisePicker onPick={(id) => { upd({ ...day, items: [...day.items, { exerciseId: id, sets: 3, repMin: 8, repMax: 12, refNote: '', refWeight: null }] }); c.closeModal(); }} /></div> })}><Icon name="plus" size={18} /> Add exercise</Btn>}
+        {!valid && <p className="err">Each exercise needs sets &gt; 0 and min ≤ max reps.</p>}
+        <div className="row2">
+          <Field label="Effective from"><input className="inp" type="date" aria-label="Effective from" value={from} onChange={(e: { target: HTMLInputElement }) => e.target.value && setFrom(e.target.value)} /></Field>
+          <Btn kind="primary" onClick={save} disabled={!dirty || !valid} testid="save-program">Save template</Btn>
+        </div>
+        <p className="muted small">Sessions already started or logged keep their own copy and never change.</p>
+      </Card>
+      <Card title="Exercise library" action={<Btn small onClick={() => c.openModal({ title: 'New exercise', body: () => <ExerciseEditor /> })}><Icon name="plus" size={18} /> New</Btn>}>
+        <ul className="list">{[...c.data.exercises].sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name)).map((e) => (
+          <li key={e.id}><button type="button" className="rowbtn" onClick={() => c.openModal({ title: 'Edit exercise', body: () => <ExerciseEditor ex={e} /> })}>
+            <span><b>{e.name}</b><small>{LOAD_LABEL[e.loadType]} · +{e.increment} lb{e.archived ? ' · archived' : ''}</small></span><Icon name="right" /></button></li>))}</ul>
+      </Card>
+      <Card title="Template versions">
+        <ul className="list">{versions.map((v) => <li key={v.id}><span className="grow"><b>From {fmtDate(v.effectiveFrom, { year: true })}</b><small> {v.note}</small></span></li>)}</ul>
+      </Card>
+    </>
+  );
+}
+
+/* ---------------- Train page ---------------- */
+export function Train() {
+  const c = useApp();
+  const act = activeSession(c);
+  const [seg, setSeg] = useState<'session' | 'week' | 'history' | 'program'>(() => (sessionStorage.getItem('trainTab') as 'program' | null) ?? (act ? 'session' : 'week'));
+  useEffect(() => { sessionStorage.removeItem('trainTab'); }, []);
+  useEffect(() => { if (act && seg === 'week' && act.startedAt > Date.now() - 3000) setSeg('session'); }, [act?.id]);
+  return (
+    <div className="page" data-testid="page-train">
+      <Seg label="Train sections" value={seg} onChange={setSeg} testid="train-seg"
+        options={[{ v: 'session', l: act ? 'Session •' : 'Session' }, { v: 'week', l: 'Week' }, { v: 'history', l: 'History' }, { v: 'program', l: 'Program' }]} />
+      {seg === 'session' && (act ? <ActiveSession s={act} /> : (
+        <Card><Empty>No active session.</Empty>
+          {planFor(c.data.programs, c.data.overrides, c.today).plan.type !== 'rest'
+            ? <Btn kind="primary" block onClick={() => startSession(c, c.today)} testid="start-today"><Icon name="play" /> Start {planFor(c.data.programs, c.data.overrides, c.today).plan.title}</Btn>
+            : <p className="muted">Today is a rest day. Start another day from Week.</p>}
+          <Btn block kind="ghost" onClick={() => c.openModal({ title: 'Flag a symptom', body: () => <SymptomSheet s={null} exerciseId={null} /> })}><Icon name="flag" size={18} /> Flag pain / tingling / numbness</Btn>
+        </Card>))}
+      {seg === 'week' && <WeekView />}
+      {seg === 'history' && <HistoryView />}
+      {seg === 'program' && <ProgramEditor />}
+    </div>
+  );
+}

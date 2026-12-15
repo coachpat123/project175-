@@ -1,0 +1,164 @@
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from './lib/db';
+import { seedData, mainFoodRecords } from './lib/seed';
+import { keyOf, type AppData, type StoreName, type Profile, type Goal, type ISODate } from './lib/types';
+import { localDate, lateNightChoice } from './lib/dates';
+import { goalOn } from './lib/calc';
+
+export type Op = { store: StoreName; put?: unknown; del?: string };
+
+export interface Toast { id: number; text: string; undo?: () => void; error?: boolean }
+
+export interface Ctx {
+  data: AppData;
+  /** Always-current data (for use in timers/async callbacks). */
+  latest: () => AppData;
+  profile: Profile;
+  today: ISODate;
+  now: number;
+  activeDate: ISODate;
+  setActiveDate: (d: ISODate) => void;
+  lateNight: { today: ISODate; yesterday: ISODate } | null;
+  goal: Goal | null;
+  commit: (ops: Op[], opts?: { toast?: string; undo?: boolean }) => Promise<boolean>;
+  restore: (d: AppData) => Promise<boolean>;
+  toast: (t: Omit<Toast, 'id'>) => void;
+  saveError: string | null;
+  clearSaveError: () => void;
+  tab: string;
+  setTab: (t: string) => void;
+  modal: ModalState | null;
+  openModal: (m: ModalState) => void;
+  closeModal: () => void;
+}
+
+export interface ModalState { title: string; body: () => unknown; wide?: boolean }
+
+export const AppCtx = createContext<Ctx>(null as unknown as Ctx);
+export const useApp = () => useContext(AppCtx);
+
+export const uid = (p = '') => `${p}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+function apply(data: AppData, ops: Op[]): AppData {
+  const next = { ...data } as unknown as Record<string, Record<string, unknown>[]>;
+  for (const o of ops) {
+    const k = keyOf(o.store);
+    let arr = next[o.store];
+    if (o.del !== undefined) arr = arr.filter((r) => r[k] !== o.del);
+    if (o.put !== undefined) {
+      const rec = o.put as Record<string, unknown>;
+      const i = arr.findIndex((r) => r[k] === rec[k]);
+      arr = i >= 0 ? arr.map((r, j) => (j === i ? rec : r)) : [...arr, rec];
+    }
+    next[o.store] = arr;
+  }
+  return next as unknown as AppData;
+}
+
+function inverse(data: AppData, ops: Op[]): Op[] {
+  const inv: Op[] = [];
+  for (const o of [...ops].reverse()) {
+    const k = keyOf(o.store);
+    const key = o.del ?? ((o.put as Record<string, unknown>)?.[k] as string);
+    const prev = (data as unknown as Record<string, Record<string, unknown>[]>)[o.store].find((r) => r[k] === key);
+    inv.push(prev ? { store: o.store, put: prev } : { store: o.store, del: key });
+  }
+  return inv;
+}
+
+export async function bootData(): Promise<AppData> {
+  let data = await loadAll();
+  const seeded = data.meta.find((m) => m.key === 'seeded');
+  if (!seeded) {
+    const now = Date.now();
+    const s = seedData(localDate(now), now);
+    const ops: Op[] = [];
+    for (const [store, recs] of Object.entries(s)) for (const r of recs as unknown[]) ops.push({ store: store as StoreName, put: r });
+    ops.push({ store: 'meta', put: { key: 'seeded', value: now } });
+    ops.push({ store: 'meta', put: { key: 'schemaVersion', value: SCHEMA_VERSION } });
+    ops.push({ store: 'meta', put: { key: 'seedFoods2', value: now } });
+    await write(ops);
+    data = await loadAll();
+  } else if (!data.meta.find((m) => m.key === 'seedFoods2')) {
+    // One-time addition of everyday foods for devices seeded before they existed. Never duplicates or overwrites.
+    const now = Date.now();
+    const add = mainFoodRecords(now);
+    const have = new Set(data.recipes.map((r) => r.id));
+    const ops: Op[] = [];
+    add.recipes.forEach((r, i) => { if (!have.has(r.id)) ops.push({ store: 'recipes', put: r }, { store: 'recipeVersions', put: add.recipeVersions[i] }); });
+    ops.push({ store: 'meta', put: { key: 'seedFoods2', value: now } });
+    await write(ops);
+    data = await loadAll();
+  }
+  return data;
+}
+
+export function useAppState(initial: AppData): Ctx {
+  const [data, setData] = useState<AppData>(initial);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const [now, setNow] = useState(Date.now());
+  const [tab, setTabState] = useState<string>(() => location.hash.replace('#', '') || 'today');
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [modal, setModal] = useState<ModalState | null>(null);
+  const profile = data.profile[0];
+  const tz = profile?.timezone;
+  const today = localDate(now, tz);
+  const lateNight = lateNightChoice(now, tz);
+  const [activeDate, setActiveDate] = useState<ISODate>(today);
+  const lastToday = useRef(today);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 15000);
+    const vis = () => setNow(Date.now());
+    document.addEventListener('visibilitychange', vis);
+    requestPersistence();
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+  }, []);
+  useEffect(() => { // follow the calendar when the day rolls over, if the user was on "today"
+    if (lastToday.current !== today) { if (activeDate === lastToday.current) setActiveDate(today); lastToday.current = today; }
+  }, [today]);
+  useEffect(() => { document.documentElement.dataset.theme = profile?.theme ?? 'dark'; }, [profile?.theme]);
+
+  const toast = useCallback((t: Omit<Toast, 'id'>) => {
+    const id = Date.now() + Math.random();
+    setToasts((x) => [...x.slice(-2), { ...t, id }]);
+    setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), t.undo ? 6000 : 3000);
+  }, []);
+
+  const commit = useCallback(async (ops: Op[], opts: { toast?: string; undo?: boolean } = {}) => {
+    const before = dataRef.current;
+    const inv = opts.undo ? inverse(before, ops) : null;
+    try {
+      await write(ops);
+    } catch (e) {
+      setSaveError(`Couldn't save: ${(e as Error)?.message ?? e}. Your input is still on screen — try again.`);
+      return false;
+    }
+    dataRef.current = apply(dataRef.current, ops);
+    setData(dataRef.current);
+    if (opts.toast) toast({ text: opts.toast, undo: inv ? () => { write(inv).then(() => { dataRef.current = apply(dataRef.current, inv); setData(dataRef.current); }).catch((e) => setSaveError(String(e))); } : undefined });
+    return true;
+  }, [toast]);
+
+  const restore = useCallback(async (d: AppData) => {
+    try { await replaceAll(d); setData(await loadAll()); return true; }
+    catch (e) { setSaveError(`Restore failed: ${(e as Error).message}. Existing data was not changed.`); return false; }
+  }, []);
+
+  const setTab = useCallback((t: string) => { setTabState(t); history.replaceState(null, '', '#' + t); window.scrollTo(0, 0); }, []);
+
+  const goal = useMemo(() => goalOn(data.goals, activeDate), [data.goals, activeDate]);
+  return {
+    data, latest: () => dataRef.current, profile, today, now, activeDate, setActiveDate, lateNight, goal, commit, restore, toast, saveError,
+    clearSaveError: () => setSaveError(null), tab, setTab, modal, openModal: setModal, closeModal: () => setModal(null),
+    // toasts exposed via a separate hook below
+    ...( { toasts, dismissToast: (id: number) => setToasts((x) => x.filter((y) => y.id !== id)) } as object),
+  } as Ctx;
+}
+
+export const useToasts = () => {
+  const c = useApp() as unknown as { toasts: Toast[]; dismissToast: (id: number) => void };
+  return { toasts: c.toasts, dismiss: c.dismissToast };
+};

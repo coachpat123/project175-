@@ -1,0 +1,398 @@
+// End-to-end walkthrough of the brief's definition-of-done scenarios at iPhone width (390 px).
+// Usage: npm run build && node scripts/e2e.mjs   (starts its own static server on port 5199)
+import { chromium, devices } from 'playwright';
+import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+const PORT = 5199, URL = `http://127.0.0.1:${PORT}/`;
+const SHOTS = process.env.SHOTS ?? 'e2e-shots';
+mkdirSync(SHOTS, { recursive: true });
+const server = spawn('node', ['scripts/serve.mjs', String(PORT)], { stdio: 'ignore' });
+await new Promise((r) => setTimeout(r, 600));
+
+const results = [];
+const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`); };
+const browser = await chromium.launch();
+const device = { ...devices['iPhone 13'], viewport: { width: 390, height: 844 }, timezoneId: 'America/Chicago' };
+
+// date helpers (Chicago)
+const chicago = (ms = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
+const addDays = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const wd = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
+const TODAY = chicago();
+const MONDAY = addDays(TODAY, -((wd(TODAY) + 6) % 7));
+
+async function newPage(opts = {}) {
+  const ctx = await browser.newContext({ ...device, acceptDownloads: true, ...opts });
+  const page = await ctx.newPage();
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') page.errors.push(m.text()); });
+  page.on('dialog', (d) => d.accept());
+  return { ctx, page };
+}
+const dump = (page) => page.evaluate(() => new Promise((res, rej) => {
+  const r = indexedDB.open('project175');
+  r.onsuccess = () => {
+    const db = r.result; const names = [...db.objectStoreNames]; const tx = db.transaction(names, 'readonly'); const out = {};
+    names.forEach((n) => { const q = tx.objectStore(n).getAll(); q.onsuccess = () => { out[n] = q.result; }; });
+    tx.oncomplete = () => { db.close(); res(out); };
+  };
+  r.onerror = () => rej(r.error);
+}));
+const putRecords = (page, ops) => page.evaluate((ops) => new Promise((res, rej) => {
+  const r = indexedDB.open('project175');
+  r.onsuccess = () => {
+    const db = r.result; const tx = db.transaction([...new Set(ops.map((o) => o.store))], 'readwrite');
+    for (const o of ops) tx.objectStore(o.store).put(o.rec);
+    tx.oncomplete = () => { db.close(); res(true); }; tx.onerror = () => rej(tx.error);
+  };
+}), ops);
+const text = (page, sel) => page.locator(sel).first().innerText();
+const tab = (page, t) => page.click(`[data-testid=tab-${t}]`);
+const noHScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+
+try {
+  /* ---------- 1. Fresh profile ---------- */
+  const { ctx, page } = await newPage();
+  await page.goto(URL);
+  await page.waitForSelector('[data-testid=page-today]');
+  check('Fresh profile shows starting → goal weight (160 → 170 placeholders)', (await text(page, '[data-testid=goal-line]')).replace(/\s/g, '') === '160→170');
+  check('Shows lb to gain', /10 lb to gain/i.test(await text(page, '[data-testid=to-gain]')));
+  check('Shows 2,900 kcal target', /2,900/.test(await text(page, '[data-testid=total-kcal]')));
+  let db = await dump(page);
+  check('No invented history', db.sessions.length + db.sets.length + db.meals.length + db.checkins.length + db.symptoms.length === 0);
+  const exCount = db.exercises.length, rcCount = db.recipes.length, progCount = db.programs.length;
+  await page.reload(); await page.waitForSelector('[data-testid=page-today]');
+  await page.reload(); await page.waitForSelector('[data-testid=page-today]');
+  db = await dump(page);
+  check('Reloading does not duplicate templates', db.exercises.length === exCount && db.recipes.length === rcCount && db.programs.length === progCount && db.goals.length === 1, `${exCount} exercises, ${rcCount} recipes`);
+  await page.screenshot({ path: `${SHOTS}/01-today-fresh.png` });
+  // Upgrade path: a device seeded before the everyday foods existed gets them once, without duplicates.
+  await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => { const tx = r.result.transaction(['meta', 'recipes'], 'readwrite');
+    tx.objectStore('meta').delete('seedFoods2'); for (const id of ['rc-egg-potato-taco', 'rc-twix']) tx.objectStore('recipes').delete(id); tx.oncomplete = () => { r.result.close(); res(); }; }; }));
+  await page.reload(); await page.waitForSelector('[data-testid=page-today]');
+  await page.reload(); await page.waitForSelector('[data-testid=page-today]');
+  db = await dump(page);
+  check('Everyday foods added once on existing devices', db.recipes.filter((r) => r.id === 'rc-egg-potato-taco').length === 1 && db.recipes.length === rcCount && await page.locator('[data-testid=fav-rc-egg-potato-taco]').isVisible());
+
+  /* ---------- 2. Weigh-in under 10 s, then correct ---------- */
+  const t0 = Date.now();
+  await page.click('[data-testid=open-weight]');
+  await page.fill('[data-testid=weight-input]', '153.4');
+  await page.click('[data-testid=weight-save]');
+  await page.waitForSelector('[data-testid=open-weight] >> text=153.4');
+  const dt = (Date.now() - t0) / 1000;
+  check('Weigh-in logged in under 10 seconds (3 interactions)', dt < 10, `${dt.toFixed(1)} s automated`);
+  await page.click('[data-testid=open-weight]');
+  await page.fill('[data-testid=weight-input]', '153.6');
+  await page.click('[data-testid=weight-save]');
+  await page.waitForSelector('[data-testid=open-weight] >> text=153.6');
+  db = await dump(page);
+  const todays = db.checkins.filter((c) => c.id === TODAY);
+  check('Correction leaves exactly one primary weigh-in', todays.length === 1 && todays[0].weight === 153.6);
+
+  /* ---------- 3. Bench offline, refresh mid-session, edit rep, progression, symptom ---------- */
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload(); await page.waitForSelector('[data-testid=page-today]');
+  check('Service worker controls the page', await page.evaluate(() => !!navigator.serviceWorker.controller));
+  await ctx.setOffline(true);
+  await page.reload(); await page.waitForSelector('[data-testid=page-today]');
+  check('App loads offline from cache', true);
+  await tab(page, 'train');
+  await page.click('[data-testid=train-seg] >> text=Week');
+  await page.click(`[data-testid=start-${MONDAY}]`);
+  await page.waitForSelector('[data-testid=active-session]');
+  const bench = page.locator('[data-testid=ex-ex-bench]');
+  const row = (i) => bench.locator(`[data-testid=row-s${i}both]`);
+  check('Bench shows previous sets area (none yet)', /No previous sets/.test(await bench.locator('[data-testid=prev-sets]').innerText()));
+  check('Suggested first-session weight prefilled (125)', (await row(0).locator('[data-testid=in-w]').inputValue()) === '125');
+  const logSet = async (i, w, r, rir) => {
+    await row(i).locator('[data-testid=in-w]').fill(String(w));
+    await row(i).locator('[data-testid=in-r]').fill(String(r));
+    if (rir != null) await row(i).locator('[data-testid=in-rir]').fill(String(rir));
+    await row(i).locator('[data-testid=check]').click();
+    await row(i).locator('[data-testid=uncheck]').waitFor();
+  };
+  await logSet(0, 135, 8, 2);
+  check('Rest timer starts after a set', await page.locator('[data-testid=rest-bar]').isVisible());
+  const restBefore = await text(page, '[data-testid=rest-left]');
+  // type a draft into set 2 then refresh mid-session
+  await row(1).locator('[data-testid=in-r]').fill('8');
+  await page.waitForTimeout(600);
+  await page.reload(); await page.waitForSelector('[data-testid=page-train]');
+  await page.waitForSelector('[data-testid=active-session]');
+  check('Resumes after refresh with set 1 logged', /135\s*×\s*8/.test(await row(0).innerText()));
+  const restAfter = await text(page, '[data-testid=rest-left]').catch(() => 'none');
+  check('Rest timer survives refresh (timestamp-based)', restAfter !== 'none' && restAfter <= restBefore, `${restBefore} → ${restAfter}`);
+  check('Unsaved draft survives refresh', (await row(1).locator('[data-testid=in-r]').inputValue()) === '8');
+  await page.click('[data-testid=rest-add30]');
+  await page.click('[data-testid=rest-skip]');
+  // edit one rep: set 1 8 -> 7 -> back to 8
+  await row(0).locator('[data-testid=edit-set]').click();
+  await row(0).locator('[data-testid=in-r]').fill('7');
+  await row(0).locator('[data-testid=check]').click();
+  await page.waitForSelector('[data-testid=ex-ex-bench] [data-testid=row-s0both] >> text=7');
+  db = await dump(page);
+  check('Editing a logged rep persists', db.sets.filter((s) => s.exerciseId === 'ex-bench').length === 1 && db.sets.find((s) => s.exerciseId === 'ex-bench').reps === 7);
+  await row(0).locator('[data-testid=edit-set]').click();
+  await row(0).locator('[data-testid=in-r]').fill('8');
+  await row(0).locator('[data-testid=check]').click();
+  await logSet(1, 135, 8, 2);
+  await logSet(2, 135, 7, 1);
+  check('135×8/8/7 → repeat', await bench.locator('[data-testid=prog-repeat]').isVisible());
+  await row(2).locator('[data-testid=edit-set]').click();
+  await row(2).locator('[data-testid=in-r]').fill('8');
+  await row(2).locator('[data-testid=in-rir]').fill('2');
+  await row(2).locator('[data-testid=check]').click();
+  await bench.locator('[data-testid=prog-ask]').waitFor();
+  check('Form unknown → asks once at exercise completion', true);
+  await bench.locator('[data-testid=form-yes]').click();
+  await bench.locator('[data-testid=prog-increase]').waitFor();
+  const incText = await bench.locator('[data-testid=progression]').innerText();
+  check('135×8/8/8 @2 RIR, clean form → asks form once, then suggests 140', /140 lb/.test(incText), incText.split('\n')[0]);
+  await bench.locator('[data-testid=prog-approve]').click();
+  db = await dump(page);
+  check('Approval stores 140 lb as next target (not logged)', db.exercises.find((e) => e.id === 'ex-bench').approvedNext?.weight === 140 && db.sets.filter((s) => s.exerciseId === 'ex-bench').length === 3);
+  await page.screenshot({ path: `${SHOTS}/02-session.png`, fullPage: true });
+  // symptom flag
+  await bench.locator('[data-testid=flag-btn]').click();
+  await page.click('[data-testid=symptom-sheet] >> text=Tingling');
+  await page.click('[data-testid=symptom-sheet] >> text=Wrist');
+  await page.click('[data-testid=symptom-save]');
+  await bench.locator('[data-testid=flag-note]').waitFor();
+  const supp = await bench.locator('[data-testid=progression]').innerText();
+  db = await dump(page);
+  check('Symptom flag saved, progression suppressed, approved increase withdrawn', /no progression/i.test(supp) && db.symptoms.length === 1 && db.exercises.find((e) => e.id === 'ex-bench').approvedNext === null);
+
+  /* ---------- 4. Swap a curl today only, then change future template ---------- */
+  await page.click('[data-testid=ex-ex-preacher] .exhead');
+  await page.click('[data-testid=ex-ex-preacher] [data-testid=swap-btn]');
+  await page.click('[data-testid=pick-ex-hammer]');
+  await page.click('[data-testid=swap-today]');
+  await page.waitForSelector('[data-testid=ex-ex-hammer]');
+  db = await dump(page);
+  const progBefore = db.programs.length;
+  const nextMon = addDays(MONDAY, 7);
+  check('Swap today only: no template change', db.programs.length === 1 && db.programs[0].days['1'].items.some((i) => i.exerciseId === 'ex-preacher'));
+  // log a curl set then finish session
+  const hrow = page.locator('[data-testid=ex-ex-hammer] [data-testid=row-s0both]');
+  await hrow.locator('[data-testid=in-w]').fill('20'); await hrow.locator('[data-testid=in-r]').fill('10'); await hrow.locator('[data-testid=check]').click();
+  await page.click('[data-testid=finish]');
+  await page.waitForTimeout(300);
+  // future template change via program editor (Monday, effective next Monday)
+  await page.click('[data-testid=train-seg] >> text=Program');
+  await page.click('.daypick >> text=Mon');
+  const item = page.locator('.plan-item').nth(2);
+  await item.locator('[aria-label="Change exercise"]').click();
+  await page.click('[data-testid=pick-ex-incline-curl]');
+  await page.fill('[aria-label="Effective from"]', nextMon);
+  await page.click('[data-testid=save-program]');
+  await page.waitForTimeout(300);
+  db = await dump(page);
+  const sess = db.sessions.find((s) => s.date === MONDAY);
+  const newest = db.programs.sort((a, b) => b.createdAt - a.createdAt)[0];
+  check('Future template change creates a new version from next Monday', db.programs.length === progBefore + 1 && newest.effectiveFrom === nextMon && newest.days['1'].items[2].exerciseId === 'ex-incline-curl');
+  check("Today's history unchanged (still hammer curl, sets intact)", sess.exercises.some((e) => e.exerciseId === 'ex-hammer') && !sess.exercises.some((e) => e.exerciseId === 'ex-incline-curl') && db.sets.filter((s) => s.sessionId === sess.id).length === 4 && sess.status === 'finished');
+
+  await ctx.setOffline(false);
+
+  /* ---------- 5. Food ---------- */
+  await tab(page, 'eat');
+  const D1 = addDays(TODAY, 1);
+  await page.click('[aria-label="Next day"]');
+  await page.click('[data-testid=amount-pick]'); await page.click('[data-testid=amtpick-rc-shake]'); await page.click('[data-testid=amt-half]');
+  await page.click('[data-testid=amount-pick]'); await page.click('[data-testid=amtpick-rc-shake]'); await page.click('[data-testid=amt-half]');
+  await page.waitForTimeout(200);
+  check('Two half shakes = 745 kcal', (await text(page, '[data-testid=eaten-kcal]')) === '745');
+  await page.click('[aria-label="Next day"]');
+  for (const id of ['rc-bagel', 'rc-shake', 'rc-chicken-bowl', 'rc-travel-snack', 'rc-beef-bowl']) await page.click(`[data-testid=fav-${id}]`);
+  await page.waitForTimeout(200);
+  check('Full starter day ≈ 2,899 kcal', (await text(page, '[data-testid=eaten-kcal]')) === '2,899');
+  check('Unknown protein shows partial coverage', /partial/i.test(await text(page, '[data-testid=total-protein]')) && await page.locator('[data-testid=partial-note]').isVisible());
+  check('Remaining shows "1 kcal left", never negative', /1 kcal left/.test(await text(page, '[data-testid=remaining-kcal]')));
+  await page.click('[data-testid=fav-rc-travel-snack]');
+  await page.waitForTimeout(150);
+  check('Excess shows as "… kcal over"', /374 kcal over/.test(await text(page, '[data-testid=remaining-kcal]')));
+  await page.click('[data-testid=toast-undo]');
+  await page.waitForTimeout(200);
+  check('Undo removes the extra serving', (await text(page, '[data-testid=eaten-kcal]')) === '2,899');
+  // edit entry: this entry only vs recipe
+  await page.click('[data-testid=meal-list] >> text=Oat shake');
+  await page.fill('[data-testid=mf-protein]', '40');
+  await page.click('[data-testid=entry-save]');
+  await page.click('[data-testid=scope-entry]');
+  await page.waitForTimeout(200);
+  db = await dump(page);
+  check('"This entry only" keeps the saved recipe unchanged', db.recipeVersions.filter((v) => v.recipeId === 'rc-shake').length === 1 && db.meals.some((m) => m.name === 'Oat shake' && m.protein === 40));
+  await page.screenshot({ path: `${SHOTS}/03-eat.png`, fullPage: true });
+  await ctx.close();
+
+  /* ---------- 6. Late-night snack goes to yesterday ---------- */
+  {
+    const { ctx: c2, page: p2 } = await newPage();
+    const D = addDays(TODAY, 2); // fixed future night, 12:30 AM Chicago
+    await p2.clock.setFixedTime(new Date(`${D}T00:30:00-06:00`));
+    await p2.goto(URL); await p2.waitForSelector('[data-testid=late-night]');
+    check('Between midnight and 3 AM a Today/Yesterday choice is shown with dates', /Yesterday[\s\S]*Today/.test(await text(p2, '[data-testid=late-night]')));
+    await p2.click('[data-testid=pick-yesterday]');
+    await p2.click('[data-testid=open-weight]').catch(() => {}); await p2.click('[data-testid=sheet-close]').catch(() => {});
+    await tab(p2, 'eat');
+    await p2.click('[data-testid=quick-add]');
+    await p2.fill('[data-testid=qa-name]', 'Late snack'); await p2.fill('[data-testid=mf-kcal]', '300');
+    await p2.click('[data-testid=qa-save]');
+    await p2.waitForTimeout(200);
+    const yd = await text(p2, '[data-testid=eaten-kcal]');
+    await p2.click('[data-testid=pick-today]');
+    const td = await text(p2, '[data-testid=eaten-kcal]');
+    const d2 = await dump(p2);
+    check('12:30 AM snack saved to yesterday; today unchanged', yd === '300' && td === '0' && d2.meals[0].date === addDays(D, -1), `yesterday ${yd}, today ${td}`);
+    await p2.screenshot({ path: `${SHOTS}/04-late-night.png` });
+    await c2.close();
+  }
+
+  /* ---------- 7. Weekly review ---------- */
+  const fixture = (means, kcal = 2900) => {
+    const latest = addDays(MONDAY, -7), prev = addDays(MONDAY, -14); const ops = [];
+    for (const [start, mean] of [[prev, means[0]], [latest, means[1]]]) {
+      [-0.2, 0.2, -0.1, 0.1, 0].forEach((o, i) => {
+        const d = addDays(start, i);
+        ops.push({ store: 'checkins', rec: { id: d, weight: i < 4 ? +(mean + o).toFixed(2) : null, sleepHours: 8, napMin: null, energy: 7, appetite: 5, discomfort: '', notes: '', supplements: {}, foodComplete: true, updatedAt: 1 } });
+        ops.push({ store: 'meals', rec: { id: `fx-${d}`, date: d, time: '12:00', name: 'Fixture day', source: 'manual', recipeId: null, recipeVersionId: null, foodId: null, amount: 1, kcal, protein: 150, carbs: null, fat: null, createdAt: 1, updatedAt: 1 } });
+      });
+    }
+    return ops;
+  };
+  {
+    const { ctx: c3, page: p3 } = await newPage();
+    await p3.goto(URL); await p3.waitForSelector('[data-testid=page-today]');
+    await tab(p3, 'progress');
+    check('Missing weeks never create recommendations', /not enough data/i.test(await text(p3, '[data-testid=review-action]')) && !(await p3.locator('[data-testid=review-accept]').count()));
+    await putRecords(p3, fixture([153.0, 153.5]));
+    await p3.reload(); await p3.waitForSelector('[data-testid=page-progress]');
+    check('Weekly means 153.0 → 153.5 show +0.5 lb', (await text(p3, '[data-testid=review-change]')) === '+0.5');
+    check('…and hold', /hold/i.test(await text(p3, '[data-testid=review-action]')) && !(await p3.locator('[data-testid=review-accept]').count()));
+    await p3.screenshot({ path: `${SHOTS}/05-review-hold.png`, fullPage: true });
+    await c3.close();
+  }
+  {
+    const { ctx: c4, page: p4 } = await newPage();
+    await p4.goto(URL); await p4.waitForSelector('[data-testid=page-today]');
+    await putRecords(p4, fixture([153.0, 153.1]));
+    await p4.reload(); await tab(p4, 'progress');
+    await p4.click('[data-testid=review-accept]');
+    check('Accepting +150 from 2,900 previews 3,050', (await p4.inputValue('[data-testid=pv-kcal]')) === '3050' && /432\.5 g/.test(await text(p4, '[data-testid=pv-carbs]')));
+    await p4.fill('[data-testid=pv-kcal]', '400');
+    check('Impossible negative targets are rejected', /impossible/.test(await text(p4, '[data-testid=pv-carbs]')) && await p4.locator('[data-testid=pv-save]').isDisabled());
+    await p4.fill('[data-testid=pv-kcal]', '3050');
+    await p4.click('[data-testid=pv-save]');
+    await p4.waitForTimeout(200);
+    const d4 = await dump(p4);
+    check('New goal saved, old targets preserved', d4.goals.length === 2 && d4.goals.some((g) => g.kcal === 2900 && g.carbs === 395) && d4.goals.some((g) => g.kcal === 3050 && g.carbs === 432.5));
+    await c4.close();
+  }
+
+  /* ---------- 8. Export, restore into a clean browser, malformed file ---------- */
+  {
+    const { ctx: c5, page: p5 } = await newPage();
+    await p5.goto(URL); await p5.waitForSelector('[data-testid=page-today]');
+    await putRecords(p5, fixture([153.0, 153.4]));
+    await p5.reload(); await p5.waitForSelector('[data-testid=page-today]');
+    await p5.click('[data-testid=open-weight]'); await p5.fill('[data-testid=weight-input]', '154.2'); await p5.click('[data-testid=weight-save]');
+    await p5.click('[data-testid=fav-rc-shake]');
+    await tab(p5, 'train'); await p5.click('[data-testid=train-seg] >> text=Week'); await p5.click(`[data-testid=start-${MONDAY}]`);
+    const r0 = p5.locator('[data-testid=ex-ex-bench] [data-testid=row-s0both]');
+    await r0.locator('[data-testid=check]').click(); await p5.click('[data-testid=finish]');
+    await tab(p5, 'plan'); await p5.click('[data-testid=plan-data] .acc-h');
+    const [dl] = await Promise.all([p5.waitForEvent('download'), p5.click('[data-testid=export-json]')]);
+    const backupPath = `${SHOTS}/backup.json`; await dl.saveAs(backupPath);
+    const src = await dump(p5);
+    const { ctx: c6, page: p6 } = await newPage();
+    await p6.goto(URL); await p6.waitForSelector('[data-testid=page-today]');
+    await tab(p6, 'plan'); await p6.click('[data-testid=plan-data] .acc-h');
+    // malformed first
+    writeFileSync(`${SHOTS}/bad.json`, '{"app":"project175","schemaVersion":1,"data":{"meals":[{"nope":1}]}}');
+    const before = await dump(p6);
+    await p6.setInputFiles('[data-testid=restore-file]', `${SHOTS}/bad.json`);
+    await p6.waitForSelector('[data-testid=restore-error]');
+    const afterBad = await dump(p6);
+    check('Malformed file rejected without losing data', JSON.stringify(before.exercises) === JSON.stringify(afterBad.exercises) && afterBad.profile.length === 1);
+    writeFileSync(`${SHOTS}/notjson.json`, 'garbage{');
+    await p6.setInputFiles('[data-testid=restore-file]', `${SHOTS}/notjson.json`);
+    await p6.waitForSelector('[data-testid=restore-error] >> text=not valid JSON', { timeout: 5000 }).catch(() => {});
+    check('Non-JSON file rejected', /not valid JSON/.test(await text(p6, '[data-testid=restore-error]')));
+    await p6.setInputFiles('[data-testid=restore-file]', backupPath);
+    await p6.waitForSelector('[data-testid=restore-preview]');
+    const [rb] = await Promise.all([p6.waitForEvent('download'), p6.click('[data-testid=restore-confirm]')]);
+    check('Rollback backup created before replacement', /rollback/.test(rb.suggestedFilename()));
+    await p6.waitForTimeout(300);
+    const dst = await dump(p6);
+    const same = (k) => JSON.stringify([...src[k]].sort((a, b) => (a.id < b.id ? -1 : 1))) === JSON.stringify([...dst[k]].sort((a, b) => (a.id < b.id ? -1 : 1)));
+    check('Restore matches sessions, sets, meals, check-ins (dates) and goals', ['sessions', 'sets', 'meals', 'checkins', 'goals', 'programs'].every(same), `sessions ${dst.sessions.length}, meals ${dst.meals.length}, checkins ${dst.checkins.length}`);
+    await tab(p6, 'today');
+    check('Restored weight visible in UI', /154\.2/.test(await text(p6, '[data-testid=open-weight]')));
+    await c5.close(); await c6.close();
+  }
+
+  /* ---------- 9. Tabs, layout, dead buttons ---------- */
+  {
+    const { ctx: c7, page: p7 } = await newPage();
+    await p7.goto(URL); await p7.waitForSelector('[data-testid=page-today]');
+    await p7.click('[data-testid=start-workout]').catch(async () => { await tab(p7, 'train'); await p7.click('[data-testid=train-seg] >> text=Week'); await p7.click(`[data-testid=start-${MONDAY}]`); });
+    await p7.waitForSelector('[data-testid=active-session]');
+    const first = p7.locator('.exblock.open [data-testid=row-s0both]');
+    await first.locator('[data-testid=in-r]').fill('11');
+    await p7.waitForTimeout(500);
+    let widthsOk = true;
+    for (const t of ['today', 'eat', 'progress', 'plan', 'train']) {
+      await tab(p7, t); await p7.waitForTimeout(150);
+      if (!(await noHScroll(p7))) { widthsOk = false; console.log('  horizontal scroll on', t); }
+      if (t !== 'train') check(`Resume button visible on ${t}`, await p7.locator('[data-testid=resume-pill]').isVisible());
+      await p7.screenshot({ path: `${SHOTS}/06-tab-${t}.png`, fullPage: true });
+    }
+    check('No horizontal scrolling at 390 px on any tab', widthsOk);
+    check('Unsaved set input kept when switching tabs', (await p7.locator('.exblock.open [data-testid=row-s0both] [data-testid=in-r]').inputValue()) === '11');
+    // Open every Plan section and every sheet button to look for runtime errors
+    await tab(p7, 'plan');
+    for (const id of ['profile', 'goals', 'workouts', 'recipes', 'supps', 'settings', 'reminders', 'data']) { await p7.click(`[data-testid=plan-${id}] .acc-h`); await p7.waitForTimeout(80); if (!(await noHScroll(p7))) { widthsOk = false; console.log('  hscroll in plan', id); } }
+    await tab(p7, 'eat');
+    for (const s of ['Recipes', 'Meal prep', 'Travel', 'Log']) { await p7.click(`[data-testid=eat-seg] >> text=${s}`); await p7.waitForTimeout(80); if (!(await noHScroll(p7))) console.log('  hscroll eat', s); }
+    await p7.click('[data-testid=eat-seg] >> text=Meal prep');
+    await p7.fill('[data-testid=prep-rc-chicken-bowl]', '3'); await p7.fill('[data-testid=prep-rc-beef-bowl]', '3');
+    await p7.click('[data-testid=build-list]'); await p7.waitForTimeout(150);
+    check('Meal prep merges matching units (rice 9 cup)', /Cooked rice — 9 cup/.test(await text(p7, '[data-testid=shopping-list]')));
+    await tab(p7, 'progress'); await p7.click('[data-testid=copy-weekly]');
+    check('Weekly check-in preview shows before copying', /weekly check-in/.test(await text(p7, '[data-testid=copy-preview]')));
+    await p7.click('[data-testid=sheet-close]');
+    // small text scaling
+    await p7.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
+    await tab(p7, 'today'); await p7.waitForTimeout(100);
+    check('No horizontal scrolling at 125% text size', await noHScroll(p7));
+    // tap targets
+    const small = await p7.evaluate(() => [...document.querySelectorAll('button, [role=tab], input[type=checkbox]')].filter((b) => { const t = b.closest('label') ?? b; const r = t.getBoundingClientRect(); return r.width && (r.height < 40 || r.width < 40); }).map((b) => b.getAttribute('aria-label') || b.textContent.trim() || b.outerHTML.slice(0, 80)).slice(0, 10));
+    check('Tap targets ≥ ~44 px', small.length === 0, small.join(', '));
+    // light mode
+    await tab(p7, 'plan'); await p7.click('[data-testid=plan-settings] .acc-h'); await p7.click('[data-testid=plan-settings] >> text=Light');
+    await tab(p7, 'today'); await p7.screenshot({ path: `${SHOTS}/07-light.png` });
+    check('Light mode applies', (await p7.evaluate(() => document.documentElement.dataset.theme)) === 'light');
+    check('No runtime errors in walkthrough', p7.errors.length === 0, p7.errors.slice(0, 3).join(' | '));
+    await c7.close();
+  }
+  // desktop layout
+  {
+    const ctx8 = await browser.newContext({ viewport: { width: 1280, height: 860 }, timezoneId: 'America/Chicago' });
+    const p8 = await ctx8.newPage(); await p8.goto(URL); await p8.waitForSelector('[data-testid=page-today]');
+    await p8.screenshot({ path: `${SHOTS}/08-desktop.png` });
+    check('Desktop shows sidebar navigation', await p8.evaluate(() => getComputedStyle(document.querySelector('.nav')).flexDirection === 'column'));
+    await ctx8.close();
+  }
+} catch (e) {
+  for (const c of browser.contexts()) for (const pg of c.pages()) await pg.screenshot({ path: `${SHOTS}/fail-${Date.now()}.png`, fullPage: true }).catch(() => {});
+  check('Walkthrough completed without exceptions', false, e.message.split('\n')[0]);
+} finally {
+  await browser.close(); server.kill();
+  const failed = results.filter((r) => !r.ok);
+  writeFileSync(`${SHOTS}/results.json`, JSON.stringify(results, null, 2));
+  console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+  process.exit(failed.length ? 1 : 0);
+}

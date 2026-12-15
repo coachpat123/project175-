@@ -1,0 +1,216 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { seedData } from '../src/lib/seed';
+import { PROFILE_SEED } from '../src/lib/profile-seed';
+import { emptyData, type AppData, type MealEntry, type CheckIn, type Goal } from '../src/lib/types';
+import {
+  progression, dayTotals, scaleRecipe, remaining, carbsFor, weeklyReview, previewGoalChange, trailingAverage,
+  shoppingList, planFor, goalOn, previousSets,
+} from '../src/lib/calc';
+import { lateNightChoice, localDate, addDays, weekStart, weekday } from '../src/lib/dates';
+import { buildBackup, validateBackup, csvExports } from '../src/lib/backup';
+import { weeklySummary } from '../src/lib/summary';
+
+const NOW = Date.UTC(2026, 11, 15, 20, 0); // Tue Dec 15 2026, 2 PM Chicago
+const TODAY = '2026-12-15';
+
+function seeded(): AppData {
+  return { ...emptyData(), ...seedData(TODAY, NOW) } as AppData;
+}
+
+const meal = (date: string, name: string, kcal: number | null, protein: number | null = null, amount = 1): MealEntry => ({
+  id: Math.random().toString(36), date, time: '12:00', name, source: 'manual', recipeId: null, recipeVersionId: null, foodId: null,
+  amount, kcal, protein, carbs: null, fat: null, createdAt: 0, updatedAt: 0,
+});
+const ck = (date: string, weight: number | null, foodComplete = false): CheckIn => ({
+  id: date, weight, sleepHours: null, napMin: null, energy: null, appetite: null, discomfort: '', notes: '', supplements: {}, foodComplete, updatedAt: 0,
+});
+
+test('fresh profile uses the editable starting values, 2,900 kcal, no invented history', () => {
+  const d = seeded();
+  const p = d.profile[0];
+  assert.equal(p.startWeight, PROFILE_SEED.startWeight); assert.equal(p.goalWeight, PROFILE_SEED.goalWeight);
+  assert.equal(goalOn(d.goals, TODAY)!.kcal, 2900);
+  assert.equal(d.sessions.length, 0); assert.equal(d.sets.length, 0); assert.equal(d.meals.length, 0); assert.equal(d.checkins.length, 0);
+});
+
+test('seed uses stable ids so re-seeding cannot duplicate templates', () => {
+  const a = seedData(TODAY, NOW), b = seedData(TODAY, NOW + 1000);
+  assert.deepEqual(a.exercises!.map((e) => e.id), b.exercises!.map((e) => e.id));
+  assert.deepEqual(a.recipes!.map((e) => e.id), b.recipes!.map((e) => e.id));
+  const ids = a.exercises!.map((e) => e.id);
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test('starter day totals ≈ 2,899 kcal and two half shakes = 745', () => {
+  const d = seeded();
+  const v = (id: string) => d.recipeVersions.find((r) => r.recipeId === id)!;
+  const half = scaleRecipe(v('rc-shake'), 0.5);
+  const meals = [meal(TODAY, 'Oat shake', half.kcal, half.protein, 0.5), meal(TODAY, 'Oat shake', half.kcal, half.protein, 0.5)];
+  assert.equal(dayTotals(meals, TODAY).kcal, 745);
+  const full = ['rc-bagel', 'rc-shake', 'rc-chicken-bowl', 'rc-travel-snack', 'rc-beef-bowl'].map((id) => meal('2026-12-16', id, scaleRecipe(v(id), 1).kcal, null));
+  const t = dayTotals(full, '2026-12-16');
+  assert.equal(t.kcal, 2899);
+  assert.equal(t.unknown.protein, 5, 'unknown protein is flagged as partial, not zero');
+  assert.deepEqual(remaining(2900, 3020), { value: 120, over: true });
+});
+
+test('progression: 135×8/8/7 repeats; 135×8/8/8 @2 RIR clean suggests 140', () => {
+  const base = { repMin: 6, repMax: 8, prescribedSets: 3, increment: 5, bodyweight: false, symptomFlagged: false };
+  const r1 = progression({ ...base, formClean: true, workingSets: [{ weight: 135, reps: 8, rir: 2 }, { weight: 135, reps: 8, rir: 2 }, { weight: 135, reps: 7, rir: 1 }] });
+  assert.equal(r1.kind, 'repeat');
+  const r2 = progression({ ...base, formClean: true, workingSets: [{ weight: 135, reps: 8, rir: 2 }, { weight: 135, reps: 8, rir: 2 }, { weight: 135, reps: 8, rir: 2 }] });
+  assert.equal(r2.kind, 'increase'); assert.equal((r2 as { weight: number }).weight, 140);
+  const ask = progression({ ...base, formClean: null, workingSets: [{ weight: 135, reps: 8, rir: null }, { weight: 135, reps: 8, rir: 2 }, { weight: 135, reps: 8, rir: 2 }] });
+  assert.equal(ask.kind, 'ask');
+  const flagged = progression({ ...base, symptomFlagged: true, formClean: true, workingSets: [{ weight: 135, reps: 8, rir: 2 }, { weight: 135, reps: 8, rir: 2 }, { weight: 135, reps: 8, rir: 2 }] });
+  assert.equal(flagged.kind, 'suppressed');
+  const bw = progression({ ...base, bodyweight: true, repMin: 8, repMax: 12, formClean: true, workingSets: [{ weight: 0, reps: 12, rir: 1 }, { weight: 0, reps: 12, rir: 1 }, { weight: 0, reps: 12, rir: 1 }] });
+  assert.equal(bw.kind, 'reps');
+});
+
+test('late night: 12:30 AM offers yesterday; snack saved to yesterday leaves today unchanged', () => {
+  const at = Date.UTC(2026, 11, 16, 6, 30); // 12:30 AM Chicago, Dec 16
+  const ch = lateNightChoice(at, 'America/Chicago');
+  assert.deepEqual(ch, { today: '2026-12-16', yesterday: '2026-12-15' });
+  assert.equal(lateNightChoice(Date.UTC(2026, 11, 16, 9, 30), 'America/Chicago'), null); // 3:30 AM
+  const meals = [meal('2026-12-15', 'Late snack', 300)];
+  assert.equal(dayTotals(meals, '2026-12-16').kcal, 0);
+  assert.equal(dayTotals(meals, '2026-12-15').kcal, 300);
+  assert.equal(localDate(at, 'America/Chicago'), '2026-12-16');
+});
+
+function weekData(means: [number, number], completeDays = 5, kcal = 2900): AppData {
+  const d = seeded();
+  const latestStart = addDays(weekStart(TODAY), -7);
+  const prevStart = addDays(latestStart, -7);
+  const fill = (start: string, mean: number) => {
+    const offs = [-0.2, 0.2, -0.1, 0.1]; // 4 weigh-ins averaging to mean
+    offs.forEach((o, i) => d.checkins.push(ck(addDays(start, i), +(mean + o).toFixed(2), i < completeDays)));
+    for (let i = 4; i < completeDays; i++) d.checkins.push(ck(addDays(start, i), null, true));
+    for (let i = 0; i < completeDays; i++) d.meals.push(meal(addDays(start, i), 'Day', kcal, 150));
+  };
+  fill(prevStart, means[0]); fill(latestStart, means[1]);
+  return d;
+}
+
+test('weekly review: means 153.0 → 153.5 show +0.5 and hold', () => {
+  const rv = weeklyReview(weekData([153.0, 153.5]), TODAY);
+  assert.ok(Math.abs(rv.change! - 0.5) < 1e-9);
+  assert.equal(rv.action.kind, 'hold');
+});
+
+test('weekly review: missing weeks never create recommendations', () => {
+  const rv = weeklyReview(seeded(), TODAY);
+  assert.equal(rv.action.kind, 'insufficient');
+  const rv2 = weeklyReview(weekData([153, 153.1], 4), TODAY); // only 4 complete food logs
+  assert.equal(rv2.action.kind, 'insufficient');
+});
+
+test('weekly review branches', () => {
+  assert.equal((weeklyReview(weekData([153, 153.1]), TODAY).action as { delta: number }).delta, 150);
+  assert.equal((weeklyReview(weekData([153, 152.8]), TODAY).action as { delta: number }).delta, 250);
+  const slowPace = weeklyReview(weekData([153, 153.3]), TODAY).action as { kind: string; belowPace?: boolean };
+  assert.equal(slowPace.kind, 'hold'); assert.equal(slowPace.belowPace, true);
+  assert.equal(weeklyReview(weekData([153, 153.1], 5, 2600), TODAY).action.kind, 'eat-to-target');
+  const fast = weeklyReview(weekData([153, 154.5]), TODAY).action as { kind: string; reviewWaist?: boolean };
+  assert.equal(fast.kind, 'hold'); assert.equal(fast.reviewWaist, true); // first >1 lb comparison only
+});
+
+test('weekly review holds after a target change until two full weeks', () => {
+  const d = weekData([153, 153.1]);
+  const g: Goal = { ...d.goals[0], id: 'g2', effectiveDate: addDays(weekStart(TODAY), -3), kcal: 3050, carbs: 432.5, createdAt: NOW };
+  d.goals.push(g);
+  assert.equal(weeklyReview(d, TODAY).action.kind, 'settling');
+});
+
+test('accepting +150 from 2,900 previews 3,050 and keeps protein/fat, recalculates carbs', () => {
+  const g = seeded().goals[0];
+  const p = previewGoalChange(g, 150);
+  assert.deepEqual(p, { kcal: 3050, protein: 150, fat: 80, carbs: 432.5 });
+  assert.equal(carbsFor(2900, 150, 80), 395);
+  assert.equal(carbsFor(1000, 150, 80), null, 'negative carbs rejected');
+});
+
+test('effective-dated goals preserve old targets', () => {
+  const d = seeded();
+  d.goals.push({ ...d.goals[0], id: 'g2', effectiveDate: '2026-12-21', kcal: 3050, createdAt: NOW + 1 });
+  assert.equal(goalOn(d.goals, '2026-12-20')!.kcal, 2900);
+  assert.equal(goalOn(d.goals, '2026-12-21')!.kcal, 3050);
+});
+
+test('trailing seven-day average uses recorded days only', () => {
+  const t = trailingAverage([{ date: '2026-12-01', weight: 150 }, { date: '2026-12-05', weight: 152 }, { date: '2026-12-09', weight: 154 }]);
+  assert.equal(t[2].avg, 153); assert.equal(t[2].n, 2);
+});
+
+test('program versions: future template change leaves earlier dates untouched', () => {
+  const d = seeded();
+  const v2 = structuredClone(d.programs[0]);
+  v2.id = 'p2'; v2.effectiveFrom = '2026-12-21'; v2.createdAt = NOW + 1;
+  v2.days['1'].items[2].exerciseId = 'ex-hammer';
+  d.programs.push(v2);
+  assert.equal(planFor(d.programs, [], '2026-12-14').plan.items[2].exerciseId, 'ex-preacher');
+  assert.equal(planFor(d.programs, [], '2026-12-21').plan.items[2].exerciseId, 'ex-hammer');
+  // moving a session to another date only touches those two dates
+  const ov = [{ id: '2026-12-14', weekday: null, note: '', createdAt: 0 }, { id: '2026-12-15', weekday: 1, note: '', createdAt: 0 }];
+  assert.equal(planFor(d.programs, ov, '2026-12-15').plan.title, 'Chest, biceps & abs');
+  assert.equal(planFor(d.programs, ov, '2026-12-14').plan.type, 'rest');
+  assert.equal(planFor(d.programs, ov, '2026-12-22').plan.title, 'Back & triceps');
+  assert.equal(weekday('2026-12-14'), 1);
+});
+
+test('previous sets come from the latest earlier session for the same exercise, excluding warm-ups', () => {
+  const sessions = [{ id: 's1', date: '2026-12-07', startedAt: 1, status: 'finished' }, { id: 's2', date: '2026-12-14', startedAt: 2, status: 'active' }] as never[];
+  const mk = (sessionId: string, index: number, weight: number, reps: number, warmup = false) => ({ id: `${sessionId}${index}${warmup}`, sessionId, sessionExerciseId: 'x', exerciseId: 'ex-bench', date: '', index, side: 'both', weight, reps, rir: null, warmup, completedAt: 0, updatedAt: 0 });
+  const sets = [mk('s1', 0, 135, 8), mk('s1', 1, 135, 7), mk('s1', 2, 135, 6), mk('s1', 0, 95, 5, true)] as never[];
+  const prev = previousSets(sessions, sets, 'ex-bench', 's2', '2026-12-14');
+  assert.deepEqual(prev.map((s: { weight: number; reps: number }) => `${s.weight}×${s.reps}`), ['135×8', '135×7', '135×6']);
+});
+
+test('shopping list merges matching units only', () => {
+  const l = shoppingList([
+    { ingredients: [{ name: 'Cooked rice', qty: 1.5, unit: 'cup' }, { name: 'Avocado', qty: 0.5, unit: '' }], portions: 2 },
+    { ingredients: [{ name: 'cooked rice', qty: 1.5, unit: 'cup' }, { name: 'Cooked rice', qty: 200, unit: 'g' }, { name: 'Vegetables', qty: null, unit: '' }], portions: 1 },
+  ]);
+  assert.deepEqual(l, ['Cooked rice — 4.5 cup', 'Avocado — 1', 'Cooked rice — 200 g', 'Vegetables']);
+});
+
+test('backup round-trip, malformed and duplicate-id files are rejected', () => {
+  const d = weekData([153, 153.5]);
+  const file = JSON.parse(JSON.stringify(buildBackup(d, false, NOW)));
+  const v = validateBackup(file);
+  assert.ok(v.ok);
+  if (v.ok) { assert.equal(v.counts.checkins, d.checkins.length); assert.deepEqual(v.data.meals, d.meals); assert.deepEqual(v.data.goals, d.goals); }
+  assert.equal(validateBackup({ hello: 1 }).ok, false);
+  assert.equal(validateBackup('nope').ok, false);
+  const dup = JSON.parse(JSON.stringify(file)); dup.data.checkins.push(dup.data.checkins[0]);
+  const vd = validateBackup(dup); assert.equal(vd.ok, false);
+  const bad = JSON.parse(JSON.stringify(file)); bad.data.meals[0].date = '2026-13-45';
+  assert.equal(validateBackup(bad).ok, false);
+  const csvs = csvExports(d);
+  assert.ok(csvs['checkins.csv'].startsWith('date,weight_lb'));
+});
+
+test('weekly summary text includes coverage and next steps, symptoms only when selected', () => {
+  const d = weekData([153, 153.5]);
+  d.symptoms.push({ id: 'sy', date: addDays(weekStart(TODAY), -6), sessionId: null, exerciseId: 'ex-bench', kind: 'tingling', location: 'wrist', notes: '', createdAt: 0 });
+  const s = weeklySummary(d, TODAY, false);
+  assert.match(s, /Coverage: 4\/7 weigh-ins/);
+  assert.match(s, /\+0\.50 lb/);
+  assert.doesNotMatch(s, /tingling/);
+  assert.match(weeklySummary(d, TODAY, true), /tingling wrist/);
+});
+
+test('everyday foods are seeded with stable ids, ordered first, and unknown values stay unknown', () => {
+  const d = seeded();
+  const ids = d.recipes.map((r) => r.id);
+  for (const id of ['rc-egg-potato-taco', 'rc-turkey-sandwich', 'rc-goldfish', 'rc-protein-water', 'rc-healthy-cookie', 'rc-twix', 'rc-shake']) assert.ok(ids.includes(id), id);
+  assert.equal(new Set(ids).size, ids.length);
+  const first = [...d.recipes].sort((a, b) => a.order - b.order)[0];
+  assert.equal(first.id, 'rc-egg-potato-taco');
+  const pw = d.recipeVersions.find((v) => v.recipeId === 'rc-protein-water')!;
+  assert.equal(pw.protein, 20);
+  const ck = d.recipeVersions.find((v) => v.recipeId === 'rc-healthy-cookie')!;
+  assert.equal(ck.kcal, null);
+});
