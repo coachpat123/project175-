@@ -23,7 +23,7 @@ const EMOJI: [RegExp, string][] = [
   [/trail mix|almond|nut mix/, '🥜'], [/fruit jerky|fruit leather/, '🥭'], [/strawberr/, '🍓'], [/blueberr/, '🫐'], [/mango|tropical|pineapple/, '🥭'],
   [/cookies and cream|cookies & cream|oreo/, '🍪'], [/birthday/, '🎂'], [/banana bread|banana/, '🍌'], [/cinnamon roll|snickerdoodle|cinnamon/, '🍥'],
   [/lava|brownie|chocolate pb|twix/, '🍫'], [/pudding/, '🍮'], [/ice cream/, '🍨'], [/cookie dough|cookie/, '🍪'], [/mug cake|cake/, '🧁'],
-  [/mass shake|peanut butter/, '🥜'], [/protein water|water/, '💧'], [/goldfish|cracker/, '🐠'], [/shake|smoothie/, '🥤'],
+  [/mass shake|peanut butter/, '🥜'], [/protein water|water/, '💧'], [/milk\b(?!.*shake)/, '🥛'], [/goldfish|cracker/, '🐠'], [/shake|smoothie/, '🥤'],
   [/rice|bowl/, '🍚'], [/chicken/, '🍗'], [/egg/, '🍳'], [/potato|fries/, '🍟'], [/salad/, '🥗'], [/pizza/, '🍕'],
 ];
 const CAT_EMOJI: Record<string, string> = { breakfast: '🍳', lunch: '🍱', dinner: '🍽️', snack: '🍎', shake: '🥤', dessert: '🍨' };

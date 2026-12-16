@@ -119,12 +119,19 @@ export const SNACKS: FoodSeed[] = [
   ['solely-fruit-jerky', 'Solely organic fruit jerky', '16:30', [80, 1, 17, 0], [['Solely organic fruit jerky', 1, 'strip (23 g)']]],
 ];
 
+// Milk (label: 130 kcal per cup; protein/carbs/fat are typical 2% values).
+export const MILK: FoodSeed[] = [
+  ['milk-2-1cup', '2% milk (1 cup)', '10:30', [130, 8, 12, 5], [['2% milk', 1, 'cup']]],
+  ['milk-2-2cup', '2% milk (2 cups)', '10:30', [260, 16, 24, 10], [['2% milk', 2, 'cups']]],
+];
+
 /** One-time food batches; each key marks a batch as added on a device. */
 export const FOOD_BATCHES: [key: string, list: FoodSeed[], orderBase: number][] = [
   ['seedFoods2', MAIN_FOODS, -100],
   ['seedFoods3', FAST_FOODS, -50],
   ['seedFoods4', STAPLES, -110],
   ['seedFoods5', SNACKS, -40],
+  ['seedFoods6', MILK, -45],
 ];
 
 export function mainFoodRecords(now: number, list: FoodSeed[] = MAIN_FOODS, orderBase = -100): { recipes: Recipe[]; recipeVersions: RecipeVersion[] } {

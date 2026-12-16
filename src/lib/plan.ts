@@ -184,7 +184,7 @@ export const thisWeek = (today: ISODate) => weekStart(today);
 export const CATEGORY_BY_ID: Record<string, Recipe['category']> = {
   'rc-bagel': 'breakfast', 'rc-shake': 'shake', 'rc-chicken-bowl': 'lunch', 'rc-travel-snack': 'snack', 'rc-beef-bowl': 'dinner',
   'rc-egg-potato-taco': 'breakfast', 'rc-turkey-sandwich': 'lunch', 'rc-goldfish': 'snack', 'rc-protein-water': 'shake', 'rc-healthy-cookie': 'dessert', 'rc-twix': 'snack',
-  'rc-double-cheeseburger': 'dinner', 'rc-canes-box-combo': 'dinner', 'rc-cfa-nuggets-12': 'dinner', 'rc-chicken-rice': 'lunch', 'rc-solely-fruit-jerky': 'snack',
+  'rc-double-cheeseburger': 'dinner', 'rc-canes-box-combo': 'dinner', 'rc-cfa-nuggets-12': 'dinner', 'rc-chicken-rice': 'lunch', 'rc-solely-fruit-jerky': 'snack', 'rc-milk-2-1cup': 'shake', 'rc-milk-2-2cup': 'shake',
 };
 
 type Op = { store: 'recipes' | 'recipeVersions' | 'profile' | 'plan'; put: unknown };
