@@ -100,6 +100,13 @@ export const LIBRARY_RECIPES: Def[] = [
     steps: '1. Whisk everything except the chocolate chips until smooth.\n2. Cover and refrigerate at least 2 hours until thick.\n3. Top with the chocolate chips.' },
 ];
 
+/** Patrick's own saved meals (added one at a time). */
+export const PERSONAL_RECIPES: Def[] = [
+  { id: 'rc-cali-chicken', name: 'Cali chicken', category: 'dinner', time: '19:00', yield: 1, prepMin: 20, tags: ['personal', 'meal-prep'],
+    ings: [ing('chicken-breast', 6, 'oz'), ing('avocado', 0.5, 'avocado'), ing('monterey-jack', 1, '¼ cup shredded'), ing('tomato', 1, '½ cup diced'), ing('mushrooms', 1, '½ cup'), ing('rice-white', 1, 'cup'), ing('black-beans', 1, '½ cup')],
+    steps: '1. Season and grill or pan-cook the chicken until 165°F inside.\n2. Sauté the sliced mushrooms until golden.\n3. Top the chicken with the mushrooms and Monterey Jack; cover 1 minute to melt.\n4. Add sliced avocado and diced tomato.\n5. Serve with the rice and beans.' },
+];
+
 /** Recipes from the list that already exist in the app: matched, not duplicated. */
 export const LIBRARY_MATCHES: { code: string; name: string; existingId: string }[] = [
   { code: 'DS02', name: 'Chocolate peanut butter lava mug cake', existingId: 'rc-m-lava' },

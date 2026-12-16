@@ -3,7 +3,7 @@ import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from '
 import { getSession, syncNow, queueRestore, resumeTracking, type Session } from './lib/sync';
 import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises } from './lib/seed';
 import { planPackAdditions, planPackActivate, mugPackAdditions, CATEGORY_BY_ID } from './lib/plan';
-import { libraryPackAdditions, refreshSeedEstimates, categorizeOps, guessCategory } from './lib/library';
+import { libraryPackAdditions, refreshSeedEstimates, categorizeOps, guessCategory, personalAdditions } from './lib/library';
 import type { Recipe } from './lib/types';
 import { keyOf, type AppData, type StoreName, type Profile, type Goal, type ISODate } from './lib/types';
 import { localDate, lateNightChoice } from './lib/dates';
@@ -121,6 +121,15 @@ export async function bootData(): Promise<AppData> {
     await write(refreshSeedEstimates(data)); data = await loadAll();
     await write(libraryPackAdditions(data, now)); data = await loadAll();
     await write([...categorizeOps(data), { store: 'meta', put: { key: 'libraryPack1', value: now } }] as Op[]);
+    data = await loadAll();
+  }
+  // Personal saved meals added later (Cali chicken, …)
+  if (!data.meta.some((m) => m.key === 'personal1')) {
+    const now = Date.now();
+    // Only on Patrick's own profile — new users don't get his personal meals (kept archived so they can't clutter).
+    const mine = data.profile[0]?.name === 'Patrick';
+    const add = personalAdditions(data, now).map((o) => (mine || !('put' in o) || o.store !== 'recipes' ? o : { ...o, put: { ...(o.put as Recipe), archived: true, favorite: false } }));
+    await write([...add, { store: 'meta', put: { key: 'personal1', value: now } }] as Op[]);
     data = await loadAll();
   }
   // Add any library exercises this device doesn't have yet (never touches existing ones).

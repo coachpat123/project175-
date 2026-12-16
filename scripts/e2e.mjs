@@ -773,6 +773,8 @@ try {
     check('Every recipe has a category', dl.recipes.every((r) => !!r.category));
     const milk1 = dl.recipes.find((r) => r.id === 'rc-milk-2-1cup'), milk2 = dl.recipes.find((r) => r.id === 'rc-milk-2-2cup');
     check('2% milk options: 1 cup 130 kcal, 2 cups 260 kcal', !!milk1 && !!milk2 && !milk1.archived && dl.recipeVersions.find((v) => v.id === milk1.currentVersionId)?.kcal === 130 && dl.recipeVersions.find((v) => v.id === milk2.currentVersionId)?.kcal === 260);
+    const cali = dl.recipes.find((r) => r.id === 'rc-cali-chicken'), caliV = cali && dl.recipeVersions.find((v) => v.id === cali.currentVersionId);
+    check('Cali chicken added as a dinner with nutrition from its ingredients', !!cali && !cali.archived && cali.category === 'dinner' && caliV.ingredients.length === 7 && caliV.kcal > 700 && caliV.protein > 60, caliV && `${Math.round(caliV.kcal)} kcal ${Math.round(caliV.protein)} P`);
     const jerky = dl.recipes.find((r) => r.id === 'rc-solely-fruit-jerky');
     check('Solely fruit jerky is a one-tap snack at 80 kcal', jerky?.category === 'snack' && !jerky.archived && dl.recipeVersions.find((v) => v.id === jerky.currentVersionId)?.kcal === 80);
     check('No duplicate recipe names', new Set(dl.recipes.filter((r) => !r.archived).map((r) => r.name.toLowerCase())).size === dl.recipes.filter((r) => !r.archived).length);

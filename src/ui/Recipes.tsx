@@ -17,7 +17,7 @@ const catLabel = (r: Recipe) => (isMug(r) ? 'Mug cake' : CAT_LABEL[r.category ??
 const EMOJI: [RegExp, string][] = [
   [/pancake|waffle/, '🥞'], [/burrito/, '🌯'], [/overnight oats|oatmeal/, '🥣'], [/bagel/, '🥯'], [/steak and eggs/, '🍳'],
   [/avocado egg toast|avocado toast/, '🥑'], [/honey garlic/, '🍯'], [/chipotle/, '🌶️'], [/club|sandwich|sub\b/, '🥪'],
-  [/teriyaki/, '🍣'], [/salmon|tuna|fish/, '🐟'], [/buffalo|wrap/, '🫔'], [/taco/, '🌮'], [/pasta|pesto|spaghetti/, '🍝'],
+  [/teriyaki/, '🍣'], [/cali chicken/, '🥑'], [/salmon|tuna|fish/, '🐟'], [/buffalo|wrap/, '🫔'], [/taco/, '🌮'], [/pasta|pesto|spaghetti/, '🍝'],
   [/burger|cheeseburger/, '🍔'], [/steak|sirloin/, '🥩'], [/lemon/, '🍋'], [/garlic chicken/, '🧄'], [/nugget/, '🐔'],
   [/cane|tenders|wings/, '🍗'], [/protein balls|energy balls/, '🍡'], [/roll-up|hummus/, '🥙'], [/apple/, '🍎'],
   [/trail mix|almond|nut mix/, '🥜'], [/fruit jerky|fruit leather/, '🥭'], [/strawberr/, '🍓'], [/blueberr/, '🫐'], [/mango|tropical|pineapple/, '🥭'],

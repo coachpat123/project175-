@@ -2,7 +2,7 @@
 // "Build my day" meal generation and "What should I eat?" recommendations.
 import type { AppData, ISODate, PlannedMeal, Recipe, RecipeVersion, RecipeCategory, MealEntry } from './types';
 import type { Op } from '../store';
-import { LIBRARY_RECIPES } from './library30';
+import { LIBRARY_RECIPES, PERSONAL_RECIPES } from './library30';
 import { libraryRecords, nutritionFromIngredients, PLAN_RECIPES, MUG_RECIPES } from './recipes2';
 import { versionOf } from './plan';
 import { addDays } from './dates';
@@ -22,6 +22,16 @@ export function libraryPackAdditions(d: AppData, now: number): Op[] {
   return ops;
 }
 
+/** Add personal saved meals once (as one-tap favorites); skips any id or name that already exists. */
+export function personalAdditions(d: AppData, now: number): Op[] {
+  const pack = libraryRecords(PERSONAL_RECIPES, now);
+  const ids = new Set(d.recipes.map((r) => r.id));
+  const names = new Set(d.recipes.map((r) => norm(r.name)));
+  const ops: Op[] = [];
+  pack.recipes.forEach((r, i) => { if (!ids.has(r.id) && !names.has(norm(r.name))) ops.push({ store: 'recipes', put: { ...r, favorite: true } }, { store: 'recipeVersions', put: pack.recipeVersions[i] }); });
+  return ops;
+}
+
 /** Library recipes that exist only in the archive (so importing skipped them) — offer to restore instead. */
 export function archivedImportMatches(d: AppData): Recipe[] {
   const libNames = new Set(LIBRARY_RECIPES.map((x) => norm(x.name)));
@@ -32,7 +42,7 @@ export function archivedImportMatches(d: AppData): Recipe[] {
 /** Re-estimate built-in recipes after ingredient data changes. Only touches the original seeded version
  *  (`<id>-v1`, marked estimated) — anything you've edited has a newer version and is left alone. */
 export function refreshSeedEstimates(d: AppData): Op[] {
-  const defs = new Map([...PLAN_RECIPES, ...MUG_RECIPES, ...LIBRARY_RECIPES].map((x) => [x.id, x]));
+  const defs = new Map([...PLAN_RECIPES, ...MUG_RECIPES, ...LIBRARY_RECIPES, ...PERSONAL_RECIPES].map((x) => [x.id, x]));
   const ops: Op[] = [];
   for (const r of d.recipes) {
     const def = defs.get(r.id);

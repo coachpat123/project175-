@@ -116,6 +116,8 @@ export const FOOD_LIBRARY: LibFood[] = [
   f('pesto-df', 'Pesto, dairy-free', 'Fats & extras', 470, 4, 8, 47, [{ label: 'tbsp', grams: 15 }], [0, 1], 'Condiments'),
   f('lime-juice', 'Lime juice', 'Fruit & veg', 25, 0.4, 8.4, 0.1, [{ label: 'tbsp', grams: 15 }]),
   f('everything-seasoning', 'Everything bagel seasoning', 'Fats & extras', 400, 15, 30, 25, [{ label: 'tsp', grams: 3 }], [0, 1], 'Spices'),
+  f('monterey-jack', 'Monterey Jack cheese', 'Dairy', 373, 24.5, 0.7, 30.3, [{ label: '¼ cup shredded', grams: 28 }, oz(1)]),
+  f('mushrooms', 'Mushrooms, sautéed', 'Fruit & veg', 26, 3.6, 4, 0.3, [{ label: '½ cup', grams: 54 }, { label: 'cup', grams: 108 }]),
   f('fruit-jerky', 'Solely organic fruit jerky', 'Fruit & veg', 348, 4.3, 73.9, 0, [{ label: 'strip', grams: 23 }], [0, 1], 'Snacks'),
   f('ice', 'Ice', 'Fats & extras', 0, 0, 0, 0, [{ label: 'cup', grams: 140 }], [0, 1], 'Other'),
   f('salt', 'Salt', 'Fats & extras', 0, 0, 0, 0, [{ label: 'tsp', grams: 6 }], [0, 1], 'Spices'),
