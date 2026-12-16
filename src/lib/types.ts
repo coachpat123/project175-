@@ -254,6 +254,7 @@ export interface CheckIn {
   bedTime?: string | null; // 'HH:MM' went to bed (previous evening)
   wakeTime?: string | null; // 'HH:MM' woke up on this date
   sleepQuality?: number | null; // 1-10
+  statsDone?: boolean; // daily stats checked off (locked until Edit)
   waterOz?: number | null;
   steps?: number | null;
   mood?: number | null; // 1-10

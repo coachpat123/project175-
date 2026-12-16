@@ -245,6 +245,9 @@ function Supplements() {
   );
 }
 
+/** 8.97 → "8h 58m" */
+const hm = (h: number) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+
 function DailyStats() {
   const c = useApp();
   const d = c.activeDate;
@@ -261,15 +264,38 @@ function DailyStats() {
     <div className="field span2"><span className="field-l">{label}{hint && <small className="muted"> · {hint}</small>}</span>
       <Scale label={label} value={ck?.[k] ?? null} onSave={(n) => save({ [k]: n } as Partial<CheckIn>)} /></div>
   );
+  const done = !!ck?.statsDone;
+  const check = (
+    <button type="button" className={cx('check', 'small-check', done && 'on')} aria-pressed={done} aria-label={done ? 'Edit daily stats' : 'Done — lock daily stats'} data-testid="ds-done"
+      onClick={() => save({ statsDone: !done }, done ? 'Daily stats unlocked' : 'Daily stats saved')}><Icon name="check" size={22} /></button>
+  );
+  if (done) return (
+    <Card title="Daily stats" action={check} testid="daily-stats">
+      <ul className="ds-summary" data-testid="ds-summary">
+        <li><span>Sleep</span><b>{ck?.sleepHours != null ? hm(ck.sleepHours) : '—'}{ck?.bedTime && ck?.wakeTime ? <small> {fmtClock(ck.bedTime)} → {fmtClock(ck.wakeTime)}</small> : null}</b></li>
+        {ck?.sleepQuality != null && <li><span>Sleep quality</span><b>{ck.sleepQuality}/10</b></li>}
+        {ck?.napMin != null && <li><span>Nap</span><b>{ck.napMin} min</b></li>}
+        {ck?.steps != null && <li><span>Steps</span><b>{ck.steps.toLocaleString()}</b></li>}
+        <li><span>Water</span><b>{fmt(water)} oz</b></li>
+        {(['energy', 'mood', 'stress', 'soreness', 'appetite'] as const).map((k) => ck?.[k] != null && <li key={k}><span>{k[0].toUpperCase() + k.slice(1)}</span><b>{ck[k]}/10</b></li>)}
+        {ck?.discomfort ? <li><span>Discomfort</span><b>{ck.discomfort}</b></li> : null}
+        {ck?.notes ? <li className="ds-notes"><span>Notes</span><b>{ck.notes}</b></li> : null}
+      </ul>
+      <Btn small kind="ghost" onClick={() => save({ statsDone: false }, 'Daily stats unlocked')} testid="ds-edit"><Icon name="edit" size={16} /> Edit</Btn>
+    </Card>
+  );
+  const timed = !!(ck?.bedTime && ck?.wakeTime && ck?.sleepHours != null);
   return (
-    <Card title="Daily stats" testid="daily-stats">
+    <Card title="Daily stats" action={check} testid="daily-stats">
       <p className="sect">Sleep · last night</p>
       <div className="grid3">
         <label className="field"><span className="field-l">Bed</span><input className="inp" type="time" aria-label="Bed time" value={ck?.bedTime ?? ''} data-testid="ds-bed"
           onChange={(e: { target: HTMLInputElement }) => setTime('bedTime', e.target.value)} /></label>
         <label className="field"><span className="field-l">Woke</span><input className="inp" type="time" aria-label="Wake time" value={ck?.wakeTime ?? ''} data-testid="ds-wake"
           onChange={(e: { target: HTMLInputElement }) => setTime('wakeTime', e.target.value)} /></label>
-        <label className="field"><span className="field-l">Hours</span><NumInput label="Sleep hours" value={ck?.sleepHours ?? null} onSave={(n) => save({ sleepHours: n })} testid="ds-hours" /></label>
+        {timed
+          ? <div className="field"><span className="field-l">Slept</span><div className="inp ds-slept" data-testid="ds-hours" data-hours={ck!.sleepHours}>{hm(ck!.sleepHours!)}</div></div>
+          : <label className="field"><span className="field-l">Hours</span><NumInput label="Sleep hours" value={ck?.sleepHours ?? null} onSave={(n) => save({ sleepHours: n })} testid="ds-hours" /></label>}
       </div>
       <div className="grid2">
         {scale('Sleep quality', 'sleepQuality')}
@@ -294,7 +320,7 @@ function DailyStats() {
         </>}
       </div>
       <Btn small kind="ghost" onClick={() => setMore(!more)} testid="ds-more">{more ? 'Fewer fields' : 'Mood, stress, soreness, appetite, notes'}</Btn>
-      <p className="muted small">Everything is optional and saves as you go. Sleep counts toward the day you woke up.</p>
+      <p className="muted small">Everything is optional and saves as you go. Tap ✓ when you're done to lock it. Sleep counts toward the day you woke up.</p>
     </Card>
   );
 }
