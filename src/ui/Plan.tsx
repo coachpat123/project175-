@@ -4,6 +4,7 @@ import { Btn, Icon, IconBtn, Field, NumInput, TextInput, Toggle, fmt, parseNum, 
 import { fmtDate, addDays } from '../lib/dates';
 import { carbsFor, goalOn, latestWeight } from '../lib/calc';
 import { newGoal } from '../actions';
+import { AccountSection } from './Account';
 import { buildBackup, validateBackup, csvExports, type Validation } from '../lib/backup';
 import type { Profile, Supplement, AppData } from '../lib/types';
 
@@ -216,6 +217,7 @@ export function Plan() {
   const g = goalOn(c.data.goals, c.today);
   return (
     <div className="page" data-testid="page-plan">
+      <Section id="account" title="Account & sync" sub={c.sync.session ? `${c.sync.session.user.email} · ${c.sync.status === 'error' ? 'sync problem' : c.sync.status === 'syncing' ? 'syncing…' : 'synced'}` : 'Optional — back up and use on more devices'} open={open} setOpen={setOpen}><AccountSection /></Section>
       <Section id="profile" title="Profile & schedule" sub={`${c.profile.name} · ${c.profile.startWeight} → ${c.profile.goalWeight} lb`} open={open} setOpen={setOpen}><ProfileSection /></Section>
       <Section id="goals" title="Goals" sub={g ? `${g.kcal} kcal · ${g.protein} P · ${g.carbs} C · ${g.fat} F` : ''} open={open} setOpen={setOpen}><GoalsSection /></Section>
       <Section id="workouts" title="Workouts" sub="Weekly template, exercises, how-to" open={open} setOpen={setOpen}>

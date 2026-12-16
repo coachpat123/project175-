@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from './lib/db';
+import { getSession, syncNow, queueRestore, resumeTracking, type Session } from './lib/sync';
 import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises } from './lib/seed';
 import { keyOf, type AppData, type StoreName, type Profile, type Goal, type ISODate } from './lib/types';
 import { localDate, lateNightChoice } from './lib/dates';
@@ -30,7 +31,12 @@ export interface Ctx {
   modal: ModalState | null;
   openModal: (m: ModalState) => void;
   closeModal: () => void;
+  sync: SyncState;
+  runSync: () => Promise<void>;
+  setSession: (s: Session | null) => void;
 }
+
+export interface SyncState { session: Session | null; status: 'off' | 'idle' | 'syncing' | 'error' | 'offline'; lastSync: number | null; error: string | null }
 
 export interface ModalState { title: string; body: () => unknown; wide?: boolean }
 
@@ -67,6 +73,7 @@ function inverse(data: AppData, ops: Op[]): Op[] {
 }
 
 export async function bootData(): Promise<AppData> {
+  resumeTracking();
   let data = await loadAll();
   const seeded = data.meta.find((m) => m.key === 'seeded');
   if (!seeded) {
@@ -156,9 +163,44 @@ export function useAppState(initial: AppData): Ctx {
   }, [toast]);
 
   const restore = useCallback(async (d: AppData) => {
-    try { await replaceAll(d); setData(await loadAll()); return true; }
+    try { const before = dataRef.current; await replaceAll(d); await queueRestore(before, d); const fresh = await loadAll(); dataRef.current = fresh; setData(fresh); window.dispatchEvent(new Event('p175:dirty')); return true; }
     catch (e) { setSaveError(`Restore failed: ${(e as Error).message}. Existing data was not changed.`); return false; }
   }, []);
+
+  const [sync, setSync] = useState<SyncState>(() => { const ss = getSession(); return { session: ss, status: ss ? 'idle' : 'off', lastSync: null, error: null }; });
+  const syncRef = useRef(sync); syncRef.current = sync;
+  const applyExternal = useCallback(async (ops: Op[]) => {
+    await write(ops, { track: false });
+    dataRef.current = apply(dataRef.current, ops);
+    setData(dataRef.current);
+  }, []);
+  const runSync = useCallback(async () => {
+    if (!getSession()) { setSync((x) => ({ ...x, session: null, status: 'off' })); return; }
+    if (!navigator.onLine) { setSync((x) => ({ ...x, status: 'offline' })); return; }
+    setSync((x) => ({ ...x, status: 'syncing', error: null }));
+    try {
+      const r = await syncNow(applyExternal, () => dataRef.current);
+      setSync((x) => ({ ...x, session: getSession(), status: 'idle', lastSync: r.at, error: null }));
+      const ob = dataRef.current.meta.find((m) => m.key === 'onboarding');
+      if (ob?.value === 'pending' && r.stores.includes('profile')) await applyExternal([{ store: 'meta', put: { key: 'onboarding', value: 'done' } }]);
+    } catch (e) {
+      const msg = (e as Error).message;
+      setSync((x) => ({ ...x, session: getSession(), status: msg === 'offline' ? 'offline' : getSession() ? 'error' : 'off', error: msg === 'offline' ? null : msg }));
+    }
+  }, [applyExternal]);
+  const setSession = useCallback((ss: Session | null) => { setSync({ session: ss, status: ss ? 'idle' : 'off', lastSync: null, error: null }); }, []);
+  useEffect(() => {
+    if (!sync.session) return;
+    runSync();
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const soon = () => { if (t) clearTimeout(t); t = setTimeout(runSync, 2500); };
+    const vis = () => { if (document.visibilityState === 'visible') runSync(); };
+    window.addEventListener('p175:dirty', soon);
+    window.addEventListener('online', runSync);
+    document.addEventListener('visibilitychange', vis);
+    const iv = setInterval(runSync, 60000);
+    return () => { if (t) clearTimeout(t); window.removeEventListener('p175:dirty', soon); window.removeEventListener('online', runSync); document.removeEventListener('visibilitychange', vis); clearInterval(iv); };
+  }, [sync.session?.user.id]);
 
   const setTab = useCallback((t: string) => { setTabState(t); history.replaceState(null, '', '#' + t); window.scrollTo(0, 0); }, []);
 
@@ -166,6 +208,7 @@ export function useAppState(initial: AppData): Ctx {
   return {
     data, latest: () => dataRef.current, profile, today, now, activeDate, setActiveDate, lateNight, goal, commit, restore, toast, saveError,
     clearSaveError: () => setSaveError(null), tab, setTab, modal, openModal: setModal, closeModal: () => setModal(null),
+    sync, runSync, setSession,
     // toasts exposed via a separate hook below
     ...( { toasts, dismissToast: (id: number) => setToasts((x) => x.filter((y) => y.id !== id)) } as object),
   } as Ctx;

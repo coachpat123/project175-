@@ -94,7 +94,7 @@ function Offline() {
 export function App({ initial }: { initial: AppData }) {
   const ctx = useAppState(initial);
   if (ctx.data.meta.find((m) => m.key === 'onboarding')?.value === 'pending') {
-    return <AppCtx.Provider value={ctx}><SaveError /><Onboarding /><div className="dock"><Toasts /></div></AppCtx.Provider>;
+    return <AppCtx.Provider value={ctx}><SaveError /><Onboarding /><div className="dock"><Toasts /></div><Modal /></AppCtx.Provider>;
   }
   return (
     <AppCtx.Provider value={ctx}>

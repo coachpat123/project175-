@@ -5,6 +5,7 @@ import { TEMPLATES, dayOptions, estimateTargets, REST_DAY, type GoalType, type P
 import { goalOn, carbsFor } from '../lib/calc';
 import { dayName } from '../lib/dates';
 import { programChange, newGoal } from '../actions';
+import { AuthSheet } from './Account';
 import type { DayPlan, Recipe, RecipeVersion, Supplement } from '../lib/types';
 
 const STEPS = ['Welcome', 'About you', 'Targets', 'Program', 'Your week', 'Foods', 'Supplements'];
@@ -113,6 +114,7 @@ export function Onboarding() {
               <li><Icon name="check" size={18} /> Log a set or a meal with one tap.</li>
               <li><Icon name="check" size={18} /> Change anything later in Plan.</li>
             </ul>
+            <Btn kind="ghost" onClick={() => c.openModal({ title: 'Sign in', body: () => <AuthSheet /> })} testid="ob-signin">Already have an account? Sign in</Btn>
           </div>
         )}
 

@@ -418,6 +418,62 @@ try {
     await cw.close();
   }
 
+  /* ---------- 8d. Accounts and sync (Supabase mocked in the browser) ---------- */
+  {
+    const SB = 'https://pmlpozxleuphfjrjcdjd.supabase.co';
+    const users = new Map(); const rows = new Map(); let tick = 0;
+    const stamp = () => new Date(Date.UTC(2026, 0, 1) + (++tick) * 1000).toISOString();
+    const sess = (u) => ({ access_token: `tok-${u.id}`, refresh_token: `ref-${u.id}`, expires_in: 3600, token_type: 'bearer', user: { id: u.id, email: u.email } });
+    const json = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    const fake = async (route) => {
+      const req = route.request(); const url = new globalThis.URL(req.url()); const path = url.pathname;
+      const uid = (req.headers()['authorization'] ?? '').replace('Bearer tok-', '');
+      if (path === '/auth/v1/signup') { const b = req.postDataJSON(); if ([...users.values()].some((u) => u.email === b.email)) return json(route, 422, { error_code: 'user_already_exists', msg: 'exists' }); const u = { id: `u${users.size + 1}`, email: b.email, pw: b.password }; users.set(u.id, u); return json(route, 200, sess(u)); }
+      if (path === '/auth/v1/token') { const b = req.postDataJSON(); const u = url.searchParams.get('grant_type') === 'password' ? [...users.values()].find((x) => x.email === b.email && x.pw === b.password) : users.get(String(b.refresh_token).replace('ref-', '')); return u ? json(route, 200, sess(u)) : json(route, 400, { error_code: 'invalid_credentials', msg: 'Invalid login credentials' }); }
+      if (path === '/auth/v1/logout') return route.fulfill({ status: 204 });
+      if (path === '/rest/v1/records') {
+        if (!users.has(uid)) return json(route, 401, { message: 'JWT invalid' });
+        if (req.method() === 'POST') { for (const r of req.postDataJSON()) rows.set(`${uid}|${r.store}|${r.id}`, { uid, ...r, updated_at: stamp() }); return route.fulfill({ status: 201, body: '' }); }
+        const gt = (url.searchParams.get('updated_at') ?? 'gt.1970').slice(3);
+        const out = [...rows.values()].filter((r) => r.uid === uid && r.updated_at > gt).sort((a, b) => (a.updated_at < b.updated_at ? -1 : 1)).slice(0, 1000).map(({ uid: _u, ...r }) => r);
+        return json(route, 200, out);
+      }
+      return route.fulfill({ status: 404, body: '' });
+    };
+    const dev = async () => { const d = await newPage(); await d.ctx.route(`${SB}/**`, fake); return d; };
+    const A = await dev();
+    await openApp(A.page);
+    await A.page.click('[data-testid=open-weight]'); await A.page.fill('[data-testid=weight-input]', '155.5'); await A.page.click('[data-testid=weight-save]');
+    await tab(A.page, 'plan'); await A.page.click('[data-testid=plan-account] .acc-h'); await A.page.click('[data-testid=open-signup]');
+    await A.page.fill('[data-testid=auth-email]', 'sam@example.com'); await A.page.fill('[data-testid=auth-password]', 'longpassword1'); await A.page.click('[data-testid=auth-submit]');
+    await A.page.waitForSelector('[data-testid=sync-status] >> text=Synced', { timeout: 15000 });
+    const up = [...rows.values()];
+    check('Creating an account uploads existing data', up.some((r) => r.store === 'checkins' && r.data?.weight === 155.5) && up.some((r) => r.store === 'profile') && !up.some((r) => r.store === 'photos' || r.store === 'meta'), `${up.length} rows`);
+    await tab(A.page, 'today'); await A.page.click('[data-testid=fav-rc-chicken-rice]');
+    await A.page.waitForTimeout(4500);
+    check('New entries sync automatically', [...rows.values()].some((r) => r.store === 'meals' && r.data?.name === 'Chicken breast & rice'));
+    const B = await dev();
+    await B.page.goto(URL); await B.page.waitForSelector('[data-testid=onboarding]');
+    await B.page.click('[data-testid=ob-signin]');
+    await B.page.fill('[data-testid=auth-email]', 'sam@example.com'); await B.page.fill('[data-testid=auth-password]', 'wrong-password');
+    await B.page.click('[data-testid=auth-submit]');
+    check('Wrong password shows a clear error', /Wrong email or password/.test(await text(B.page, '[data-testid=auth-msg]')));
+    await B.page.fill('[data-testid=auth-password]', 'longpassword1'); await B.page.click('[data-testid=auth-submit]');
+    await B.page.waitForSelector('[data-testid=page-today]', { timeout: 15000 });
+    check('Signing in on a new device skips setup and restores data', /155\.5/.test(await text(B.page, '[data-testid=open-weight]')) && (await text(B.page, '[data-testid=eaten-kcal]')) === '485');
+    if (process.env.DEBUG_SYNC) { for (let i = 0; i < 6; i++) { await B.page.waitForTimeout(1000); const bm = (await dump(B.page)).meals.length; console.log('  dbg t', i, 'B meals', bm, 'today kcal', await text(B.page, '[data-testid=eaten-kcal]'), 'date', await text(B.page, '[data-testid=active-date-label]'), 'server meals', [...rows.values()].filter((r) => r.store === 'meals').map((r) => r.deleted)); } }
+    await tab(B.page, 'eat');
+    if (process.env.DEBUG_SYNC) { await B.page.waitForTimeout(500); console.log('  dbg eat kcal', await text(B.page, '[data-testid=eaten-kcal]'), await text(B.page, '[data-testid=active-date-label]'), JSON.stringify((await dump(B.page)).meals.map((m) => m.date))); }
+    await B.page.click('[data-testid=meal-list] >> text=Chicken breast & rice'); await B.page.click('[data-testid=entry-delete]');
+    await B.page.waitForTimeout(4500);
+    await tab(A.page, 'plan'); await A.page.click('[data-testid=plan-account] .acc-h'); await A.page.click('[data-testid=sync-now]'); await A.page.waitForTimeout(800); await tab(A.page, 'today');
+    check('A deletion on one device reaches the other', (await text(A.page, '[data-testid=eaten-kcal]')) === '0');
+    await tab(A.page, 'plan'); await A.page.click('[data-testid=plan-account] .acc-h'); await A.page.locator('[data-testid=plan-account]').screenshot({ path: `${SHOTS}/10-account.png` });
+    const syncErrs = [...A.page.errors, ...B.page.errors].filter((e) => !/status of 400/.test(e)); // the 400 is the deliberate wrong-password attempt
+    check('No runtime errors during sync', syncErrs.length === 0, syncErrs.slice(0, 2).join(' | '));
+    await A.ctx.close(); await B.ctx.close();
+  }
+
   /* ---------- 9. Tabs, layout, dead buttons ---------- */
   {
     const { ctx: c7, page: p7 } = await newPage();
