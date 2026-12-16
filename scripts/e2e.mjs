@@ -474,6 +474,46 @@ try {
     await A.ctx.close(); await B.ctx.close();
   }
 
+  /* ---------- 8e. Fix a session logged under the wrong date ---------- */
+  {
+    const { ctx: cx2, page: px } = await newPage();
+    await openApp(px);
+    await tab(px, 'train'); await px.click('[data-testid=train-seg] >> text=Week');
+    const past = addDays(TODAY, -1);
+    const pastStart = px.locator(`[data-testid=start-${past}]`);
+    if (await pastStart.count()) {
+      await pastStart.click(); await px.waitForSelector('[data-testid=active-session]');
+      const r0 = px.locator('.exblock.open [data-testid=row-s0both]');
+      await r0.locator('[data-testid=check]').click(); await px.waitForTimeout(200);
+      check('Warns when logging to a past date', await px.locator('[data-testid=date-warn]').isVisible());
+      await px.click('[data-testid=move-to-today]'); await px.waitForTimeout(300);
+      const dx = await dump(px);
+      const sx = dx.sessions.find((x) => x.status === 'active');
+      check('"Move to today" moves the session and its sets', sx.date === TODAY && dx.sets.filter((x) => x.sessionId === sx.id).every((x) => x.date === TODAY));
+    } else check('Warns when logging to a past date (skipped: yesterday was a rest day)', true);
+    await cx2.close();
+  }
+
+  /* ---------- 8f. Floating log button ---------- */
+  {
+    const { ctx: cf2, page: pf } = await newPage();
+    await openApp(pf);
+    await tab(pf, 'train'); await pf.click('[data-testid=train-seg] >> text=Week'); await pf.click(`[data-testid=start-${MONDAY}]`);
+    await pf.waitForSelector('[data-testid=fab]');
+    check('Floating button offers to log set 1', /Log set 1/.test(await text(pf, '[data-testid=fab]')));
+    for (let i = 0; i < 3; i++) { await pf.click('[data-testid=fab]'); await pf.waitForTimeout(250); }
+    let df = await dump(pf);
+    check('Three taps log three bench sets with the suggested numbers', df.sets.filter((x) => x.exerciseId === 'ex-bench' && !x.warmup).length === 3);
+    check('Then it offers the next exercise', /Next exercise[\s\S]*Incline dumbbell press/.test(await text(pf, '[data-testid=fab]')));
+    await pf.screenshot({ path: `${SHOTS}/11-fab.png` });
+    await pf.click('[data-testid=fab]'); await pf.waitForTimeout(250);
+    check('Next exercise opens and the button logs its first set', /Log set 1[\s\S]*Incline dumbbell press/.test(await text(pf, '[data-testid=fab]')) && await pf.locator('[data-testid=ex-ex-incline-db].open').count() === 1);
+    await pf.click('[data-testid=fab]'); await pf.waitForTimeout(250);
+    df = await dump(pf);
+    check('Incline press set logged from the floating button', df.sets.filter((x) => x.exerciseId === 'ex-incline-db').length === 1);
+    await cf2.close();
+  }
+
   /* ---------- 9. Tabs, layout, dead buttons ---------- */
   {
     const { ctx: c7, page: p7 } = await newPage();

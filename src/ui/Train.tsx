@@ -75,6 +75,11 @@ function SetRow({ s, se, ex, index, side, warm, logged, sugg }: RowProps) {
     await c.commit([{ store: 'sets', put: set }, { store: 'sessions', put: { ...cur, drafts, restEndsAt: rest ? Date.now() + rest * 1000 : cur.restEndsAt, restTotal: rest || cur.restTotal, updatedAt: Date.now() } }]);
     touched.current = false;
   };
+  useEffect(() => {
+    const h = (e: Event) => { if ((e as CustomEvent).detail === key && !logged) complete(); };
+    window.addEventListener('p175:complete-row', h);
+    return () => window.removeEventListener('p175:complete-row', h);
+  });
   const undo = () => c.commit([{ store: 'sets', del: logged!.id }], { toast: `Set ${index + 1} removed`, undo: true });
   const label = `${warm ? 'Warm-up' : 'Set'} ${index + 1}${side !== 'both' ? ' ' + side : ''}`;
   if (logged && !editing) {
@@ -174,8 +179,7 @@ function ExerciseBlock({ s, se, idx, open, setOpen }: { s: Session; se: SessionE
             <Btn small onClick={() => c.openModal({ title: `Flag ${ex.name}`, body: () => <SymptomSheet s={s} exerciseId={ex.id} /> })} testid="flag-btn"><Icon name="flag" size={18} /> Pain/tingling</Btn>
             <Btn small onClick={() => c.openModal({ title: `Swap ${ex.name}`, body: () => <SwapSheet s={s} se={se} /> })} testid="swap-btn"><Icon name="swap" size={18} /> Swap</Btn>
             <Btn small kind="ghost" onClick={() => mutate({ skipped: true }, `Skipped ${ex.name}`)} testid="skip-ex">Skip</Btn>
-            <IconBtn icon="up" label="Move exercise up" onClick={() => moveEx(-1)} />
-            <IconBtn icon="down" label="Move exercise down" onClick={() => moveEx(1)} />
+            <span className="reorder"><IconBtn icon="up" label="Move exercise up" onClick={() => moveEx(-1)} /><IconBtn icon="down" label="Move exercise down" onClick={() => moveEx(1)} /></span>
           </div>
           {how && <HowTo ex={ex} />}
         </div>
@@ -355,6 +359,29 @@ function ActiveSession({ s }: { s: Session }) {
     }
   }
   const shown = openId ?? hold ?? currentId;
+  // Floating thumb-reach action: log the next set of the open exercise, then move on to the next exercise.
+  const fab = (() => {
+    if (s.type !== 'lift') return null;
+    const se = s.exercises.find((x) => x.id === shown && !x.skipped);
+    const exs = s.exercises.filter((x) => !x.skipped);
+    const nextEx = (from: string | null) => {
+      const i = exs.findIndex((x) => x.id === from);
+      return exs.slice(i + 1).find((x) => x.id === currentId) ?? exs.slice(i + 1)[0] ?? exs.find((x) => x.id === currentId) ?? null;
+    };
+    if (se) {
+      const ex = exOf(c, se.exerciseId); const sides: string[] = ex?.unilateral ? ['L', 'R'] : ['both'];
+      const done = logs.filter((l) => l.sessionExerciseId === se.id && !l.warmup);
+      for (let i = 0; i < se.sets + se.extraSets; i++) for (const sd of sides)
+        if (!done.some((l) => l.index === i && l.side === sd))
+          return { label: `Log set ${i + 1}${sd !== 'both' ? ' ' + sd : ''}`, sub: ex?.name ?? '', icon: 'check', act: () => window.dispatchEvent(new CustomEvent('p175:complete-row', { detail: `${se.id}:s${i}${sd}` })) };
+      const n = nextEx(se.id);
+      if (n && n.id !== se.id) return { label: 'Next exercise', sub: exOf(c, n.exerciseId)?.name ?? '', icon: 'right', act: () => { setOpenId(n.id); window.scrollTo({ top: 0, behavior: 'smooth' }); } };
+    } else if (currentId) {
+      const n = s.exercises.find((x) => x.id === currentId)!;
+      return { label: 'Open next', sub: exOf(c, n.exerciseId)?.name ?? '', icon: 'right', act: () => setOpenId(n.id) };
+    }
+    return { label: 'Finish workout', sub: `${working} working sets`, icon: 'check', act: () => finish() };
+  })();
   const finish = async () => {
     const msg = s.type === 'lift' ? `Finish with ${working} working set${working === 1 ? '' : 's'} logged?${s.exercises.some((x) => x.id === currentId) ? ' Unfinished exercises are saved as partial.' : ''}` : 'Finish this session?';
     if (!confirm(msg)) return;
@@ -378,7 +405,10 @@ function ActiveSession({ s }: { s: Session }) {
   return (
     <div data-testid="active-session">
       <div className="sess-head">
-        <div><span className="k">{fmtDate(s.date, { weekday: true })} · {mmss((tick - s.startedAt) / 1000)} elapsed</span><h2>{s.title}</h2>
+        <div><button type="button" className="datechip" onClick={() => c.openModal({ title: 'Session date', body: () => <SessionDateSheet id={s.id} /> })} data-testid="session-date">
+          {fmtDate(s.date, { weekday: true })}{s.date !== c.today ? ' · change' : ''} <Icon name="cal" size={14} /></button>
+          <span className="k"> · {mmss((tick - s.startedAt) / 1000)} elapsed</span><h2>{s.title}</h2>
+          {s.date !== c.today && <p className="warn small" data-testid="date-warn">Logging to {fmtDate(s.date, { weekday: true })}, not today. <button type="button" className="linkbtn" onClick={() => moveSessionDate(c, s.id, c.today)} data-testid="move-to-today">Move to today</button></p>}
           {s.type === 'lift' && <span className="k" data-testid="working-count">{working} working sets</span>}</div>
         <Btn kind="primary" onClick={finish} testid="finish">Finish</Btn>
       </div>
@@ -387,6 +417,8 @@ function ActiveSession({ s }: { s: Session }) {
       ))}
       {s.type === 'lift' && <Btn block onClick={addEx} testid="add-exercise"><Icon name="plus" /> Add exercise</Btn>}
       <Btn block kind="ghost" onClick={discard}>Discard session</Btn>
+      {fab && <button type="button" className={cx('fab', s.restEndsAt != null && s.restEndsAt > tick && 'raised')} onClick={fab.act} data-testid="fab" aria-label={`${fab.label}: ${fab.sub}`}>
+        <span><b>{fab.label}</b><small>{fab.sub}</small></span><Icon name={fab.icon} size={26} /></button>}
     </div>
   );
 }
@@ -452,6 +484,32 @@ function WeekView() {
 }
 
 /* ---------------- History ---------------- */
+/** Change the date a session (and every set in it) is logged under. */
+export async function moveSessionDate(c: ReturnType<typeof useApp>, id: string, date: string) {
+  const d = c.latest();
+  const s = d.sessions.find((x) => x.id === id); if (!s || s.date === date) return;
+  const ops: Op[] = [{ store: 'sessions', put: { ...s, date, updatedAt: Date.now() } }];
+  for (const x of d.sets) if (x.sessionId === id) ops.push({ store: 'sets', put: { ...x, date, updatedAt: Date.now() } });
+  await c.commit(ops, { toast: `Session moved to ${fmtDate(date, { weekday: true })}`, undo: true });
+}
+
+function SessionDateSheet({ id }: { id: string }) {
+  const c = useApp();
+  const s = c.data.sessions.find((x) => x.id === id);
+  const [date, setDate] = useState(s?.date ?? c.today);
+  if (!s) return <Empty>Session not found.</Empty>;
+  return (
+    <div className="sheet-form">
+      <p className="muted small">Which day did you do this workout? All of its sets move with it.</p>
+      <input className="inp" type="date" aria-label="Session date" value={date} max={c.today} onChange={(e: { target: HTMLInputElement }) => e.target.value && setDate(e.target.value)} />
+      <div className="row2">
+        <Btn onClick={() => setDate(c.today)}>Today</Btn>
+        <Btn kind="primary" block disabled={date === s.date || date > c.today} onClick={async () => { await moveSessionDate(c, id, date); c.closeModal(); }} testid="save-session-date">Save</Btn>
+      </div>
+    </div>
+  );
+}
+
 function SessionDetail({ id }: { id: string }) {
   const c = useApp();
   const s = c.data.sessions.find((x) => x.id === id);
@@ -459,7 +517,8 @@ function SessionDetail({ id }: { id: string }) {
   const sets = c.data.sets.filter((x) => x.sessionId === id);
   return (
     <div className="sheet-form">
-      <p className="muted">{fmtDate(s.date, { weekday: true, year: true })} · {s.status}{s.finishedAt ? ` · ${Math.round((s.finishedAt - s.startedAt) / 60000)} min` : ''}</p>
+      <p className="muted">{fmtDate(s.date, { weekday: true, year: true })} · {s.status}{s.finishedAt ? ` · ${Math.round((s.finishedAt - s.startedAt) / 60000)} min` : ''}
+        {' '}<button type="button" className="linkbtn" onClick={() => c.openModal({ title: 'Session date', body: () => <SessionDateSheet id={s.id} /> })}>Change date</button></p>
       {s.run && <p>{s.run.kind}: {s.run.minutes ?? '—'} min · {s.run.distance ?? '—'} mi · effort {s.run.effort ?? '—'}</p>}
       {s.exercises.map((se) => {
         const ss = sets.filter((x) => x.sessionExerciseId === se.id).sort((a, b) => Number(b.warmup) - Number(a.warmup) || a.index - b.index);
