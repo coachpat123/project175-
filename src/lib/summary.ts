@@ -10,7 +10,7 @@ export function todaySummary(d: AppData, date: ISODate): string {
   const c = d.checkins.find((x) => x.id === date);
   const sess = d.sessions.filter((s) => s.date === date);
   const exName = new Map(d.exercises.map((e) => [e.id, e.name]));
-  const lines = [`Project 175 — ${fmtDate(date, { weekday: true, year: true })}`];
+  const lines = [`CryptoFit — ${fmtDate(date, { weekday: true, year: true })}`];
   lines.push(`Weight: ${c?.weight != null ? c.weight + ' lb' : 'not logged'}`);
   const part = (k: 'protein' | 'carbs' | 'fat') => (t.unknown[k] ? ` (partial: ${t.unknown[k]} entr${t.unknown[k] > 1 ? 'ies' : 'y'} unknown)` : '');
   lines.push(`Food: ${Math.round(t.kcal)} / ${g?.kcal ?? '—'} kcal · protein ${r1(t.protein)} / ${g?.protein ?? '—'} g${part('protein')} · carbs ${r1(t.carbs)} g${part('carbs')} · fat ${r1(t.fat)} g${part('fat')}${c?.foodComplete ? ' · day marked complete' : ' · log not marked complete'}`);
@@ -39,7 +39,7 @@ export function todaySummary(d: AppData, date: ISODate): string {
 export function weeklySummary(d: AppData, today: ISODate, includeSymptoms: boolean): string {
   const rv = weeklyReview(d, today);
   const L = rv.latest, P = rv.previous;
-  const lines = [`Project 175 weekly check-in — ${fmtDate(L.start)} to ${fmtDate(L.end, { year: true })}`];
+  const lines = [`CryptoFit weekly check-in — ${fmtDate(L.start)} to ${fmtDate(L.end, { year: true })}`];
   lines.push(`Coverage: ${L.weighIns}/7 weigh-ins, ${L.completeFoodDays}/7 completed food logs, ${L.sleepNights}/7 nights of sleep logged (previous week: ${P.weighIns} weigh-ins, ${P.completeFoodDays} food logs)`);
   lines.push(`Average weight: ${r1(L.meanWeight)} lb (previous ${r1(P.meanWeight)} lb) · change ${rv.change == null ? 'n/a' : (rv.change >= 0 ? '+' : '') + rv.change.toFixed(2) + ' lb'}`);
   lines.push(`Average intake on complete days: ${L.avgKcal == null ? '—' : Math.round(L.avgKcal)} kcal, protein ${r1(L.avgProtein)} g`);

@@ -23,7 +23,7 @@ function Nav() {
   const act = activeSession(c);
   return (
     <nav className="nav" aria-label="Main">
-      <div className="brand" aria-hidden="true"><b>175</b><span>Project</span></div>
+      <div className="brand" aria-hidden="true"><b>Crypto</b><span>Fit</span></div>
       {TABS.map((t) => (
         <button key={t.id} type="button" className={cx('navbtn', c.tab === t.id && 'on')} aria-current={c.tab === t.id ? 'page' : undefined}
           onClick={() => c.setTab(t.id)} data-testid={`tab-${t.id}`}>

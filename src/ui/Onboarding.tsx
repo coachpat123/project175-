@@ -110,7 +110,7 @@ export function Onboarding() {
       <main className="onb-b">
         {step === 0 && (
           <div className="onb-hero">
-            <div className="onb-logo">175</div>
+            <div className="onb-logo">CF</div>
             <h1>{fresh ? 'Welcome' : 'Set up again'}</h1>
             <p>Track lifts, food, weight and recovery in one place. Setup takes about two minutes: a few details about you, a training plan, and the foods you eat most.</p>
             <ul className="onb-points">

@@ -33,7 +33,7 @@ export function validateBackup(raw: unknown): Validation {
   const errors: string[] = [];
   if (!raw || typeof raw !== 'object') return { ok: false, errors: ['File is not a JSON object.'] };
   const f = raw as Partial<BackupFile>;
-  if (f.app !== APP_ID) errors.push('Not a Project 175 backup (missing app id).');
+  if (f.app !== APP_ID) errors.push('Not a CryptoFit backup (missing app id).');
   if (typeof f.schemaVersion !== 'number' || f.schemaVersion < 1) errors.push('Missing schema version.');
   else if (f.schemaVersion > SCHEMA_VERSION) errors.push(`Backup is from a newer app version (${f.schemaVersion}). Update the app first.`);
   if (!f.data || typeof f.data !== 'object') errors.push('Missing data section.');

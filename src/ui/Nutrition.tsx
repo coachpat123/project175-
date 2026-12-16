@@ -156,7 +156,7 @@ export function PlanView() {
     for (const d of days) tdays[String(weekday(d))] = c.data.plan.filter((p) => p.date === d).sort((a, b) => (a.time < b.time ? -1 : 1)).map((p) => ({ slot: p.slot, time: p.time, recipeId: t && p.slot === 'Dessert' && t.dessertRotation.includes(p.recipeId) && weekday(d) >= 1 && weekday(d) <= 5 ? 'rotation:dessert' : p.recipeId, servings: p.servings }));
     await c.commit([{ store: 'profile', put: { ...c.profile, mealTemplate: { start: t?.start ?? ws, days: tdays, dessertRotation: t?.dessertRotation ?? [] }, updatedAt: Date.now() } }], { toast: 'Saved as your weekly template', undo: true });
   };
-  const loadPack = async () => { await c.commit(planPackActivate(c.latest(), c.today, Date.now()) as Op[], { toast: 'Project 175 meal plan loaded', undo: true }); };
+  const loadPack = async () => { await c.commit(planPackActivate(c.latest(), c.today, Date.now()) as Op[], { toast: '175 meal plan loaded', undo: true }); };
   const clearWeek = async () => {
     const ids = c.data.plan.filter((p) => p.date >= ws && p.date <= addDays(ws, 6) && !p.mealId).map((p) => p.id);
     if (ids.length && confirm(`Clear ${ids.length} planned meals this week? Eaten meals stay.`)) await c.commit(ids.map((id) => ({ store: 'plan' as const, del: id })), { toast: 'Week cleared', undo: true });
@@ -184,7 +184,7 @@ export function PlanView() {
           }} options={[{ v: 'dough', l: 'Cookie dough' }, { v: 'mug', l: '☕ Mug cakes' }]} testid="dessert-seg" />
         </div>
       )}
-      {!has && <Empty>No meals planned this week. {t ? 'Fill it from your template or copy last week.' : 'Load the Project 175 plan, or add meals to each day.'}</Empty>}
+      {!has && <Empty>No meals planned this week. {t ? 'Fill it from your template or copy last week.' : 'Load the 175 meal plan, or add meals to each day.'}</Empty>}
       {days.map((d) => <PlanDay key={d} date={d} />)}
       {has && <Btn small kind="ghost" onClick={clearWeek}>Clear this week</Btn>}
     </>

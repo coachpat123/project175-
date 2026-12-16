@@ -234,7 +234,7 @@ export function Plan() {
       <Section id="reminders" title="Reminders" open={open} setOpen={setOpen}><RemindersSection /></Section>
       <Section id="data" title="Backups & data" sub={c.profile.lastBackupAt ? `Last ${new Date(c.profile.lastBackupAt).toLocaleDateString()}` : 'Not backed up yet'} open={open} setOpen={setOpen}><DataSection /></Section>
       <Btn kind="ghost" block onClick={() => { if (confirm('Run setup again? Your logged history stays. New targets and program start today.')) c.commit([{ store: 'meta', put: { key: 'onboarding', value: 'pending' } }]); }} testid="rerun-setup">Run setup again</Btn>
-      <p className="muted small center">Project 175 · v1 · private &amp; offline</p>
+      <p className="muted small center">CryptoFit · private &amp; offline</p>
     </div>
   );
 }
