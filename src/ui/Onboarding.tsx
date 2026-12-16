@@ -46,7 +46,7 @@ export function Onboarding() {
   const chooseTpl = (x: ProgramTemplate) => { setTpl(x); setWeek(JSON.parse(JSON.stringify(x.days))); setLiftDays(Object.values(x.days).filter((d) => d.type === 'lift').length); };
 
   // Foods
-  const recipes = [...c.data.recipes].filter((r) => !r.archived && !r.tags?.includes('mug-cake')).sort((a, b) => a.order - b.order);
+  const recipes = [...c.data.recipes].filter((r) => !r.archived && !r.tags?.length).sort((a, b) => a.order - b.order);
   const [libPicks, setLibPicks] = useState<Record<string, boolean>>({});
   const [foods, setFoods] = useState<Record<string, boolean>>(() => Object.fromEntries(recipes.map((r) => [r.id, fresh ? false : r.favorite && !r.archived])));
   const [customFoods, setCustomFoods] = useState<{ name: string; kcal: number; protein: number | null }[]>([]);
@@ -76,7 +76,7 @@ export function Onboarding() {
     }
     for (const r of recipes) {
       const on = !!foods[r.id];
-      if (on !== (r.favorite && !r.archived)) ops.push({ store: 'recipes', put: { ...r, favorite: on, archived: !on } as Recipe });
+      if (on !== (r.favorite && !r.archived)) ops.push({ store: 'recipes', put: { ...r, favorite: on, archived: !on, archivedAt: on ? null : now } as Recipe });
     }
     ops.push(...libFavoriteRecords(Object.keys(libPicks).filter((k) => libPicks[k]), now));
     customFoods.forEach((f, i) => {

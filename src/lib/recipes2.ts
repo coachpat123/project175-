@@ -7,7 +7,7 @@ import { weekStart, weekday } from './dates';
 type ISODate = string;
 
 /** Ingredient linked to a library food: qty/unit for display, grams for nutrition. */
-function ing(foodId: string, qty: number, unit: string, grams?: number): Ingredient {
+export function ing(foodId: string, qty: number, unit: string, grams?: number): Ingredient {
   const f = FOOD_LIBRARY.find((x) => x.id === `lib-${foodId}`);
   if (!f) throw new Error(`Unknown food ${foodId}`);
   const u = f.units.find((x) => x.label === unit);
@@ -34,7 +34,7 @@ export function nutritionFromIngredients(ings: Ingredient[], servings: number, l
   return { kcal: t.kcal / s, protein: t.protein / s, carbs: t.carbs / s, fat: t.fat / s, linked, unlinked };
 }
 
-interface Def { id: string; name: string; category: RecipeCategory; time: string; yield: number; prepMin: number; ings: Ingredient[]; steps: string; tags?: string[] }
+export interface Def { id: string; name: string; category: RecipeCategory; time: string; yield: number; prepMin: number; ings: Ingredient[]; steps: string; tags?: string[] }
 
 const cookieBase = (o: { protein?: 'vanilla' | 'choc'; nut?: 'pb' | 'cashew'; extraPb?: boolean; mixIn?: Ingredient[]; milkCup?: number; extra?: Ingredient[] } = {}): Ingredient[] => [
   ing(o.protein === 'choc' ? 'plant-protein-choc' : 'plant-protein-vanilla', 5, 'scoop'),
@@ -135,6 +135,7 @@ function records(defs: Def[], now: number, visible: boolean, orderBase: number) 
   });
   return { recipes, recipeVersions };
 }
+export function libraryRecords(defs: Def[], now: number) { const x = records(defs, now, true, -200); x.recipes = x.recipes.map((r) => ({ ...r, favorite: false })); return x; }
 export function mugRecipeRecords(now: number, visible: boolean) { return records(MUG_RECIPES, now, visible, -300); }
 
 export const DESSERT_ROTATION = ['rc-d-1', 'rc-d-2', 'rc-d-3', 'rc-d-4', 'rc-d-5', 'rc-d-6'];

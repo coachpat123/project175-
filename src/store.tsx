@@ -3,6 +3,7 @@ import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from '
 import { getSession, syncNow, queueRestore, resumeTracking, type Session } from './lib/sync';
 import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises } from './lib/seed';
 import { planPackAdditions, planPackActivate, mugPackAdditions, CATEGORY_BY_ID } from './lib/plan';
+import { libraryPackAdditions, refreshSeedEstimates, categorizeOps } from './lib/library';
 import type { Recipe } from './lib/types';
 import { keyOf, type AppData, type StoreName, type Profile, type Goal, type ISODate } from './lib/types';
 import { localDate, lateNightChoice } from './lib/dates';
@@ -40,7 +41,7 @@ export interface Ctx {
 
 export interface SyncState { session: Session | null; status: 'off' | 'idle' | 'syncing' | 'error' | 'offline'; lastSync: number | null; error: string | null }
 
-export interface ModalState { title: string; body: () => unknown; wide?: boolean }
+export interface ModalState { title: string; body: () => unknown; wide?: boolean; full?: boolean }
 
 export const AppCtx = createContext<Ctx>(null as unknown as Ctx);
 export const useApp = () => useContext(AppCtx);
@@ -112,6 +113,14 @@ export async function bootData(): Promise<AppData> {
   if (!data.meta.some((m) => m.key === 'mugPack1')) {
     const now = Date.now();
     await write([...mugPackAdditions(data, now), { store: 'meta', put: { key: 'mugPack1', value: now } }] as Op[]);
+    data = await loadAll();
+  }
+  // Recipe library (30 recipes): refresh built-in estimates, add new recipes (no duplicates), categorize everything.
+  if (!data.meta.some((m) => m.key === 'libraryPack1')) {
+    const now = Date.now();
+    await write(refreshSeedEstimates(data)); data = await loadAll();
+    await write(libraryPackAdditions(data, now)); data = await loadAll();
+    await write([...categorizeOps(data), { store: 'meta', put: { key: 'libraryPack1', value: now } }] as Op[]);
     data = await loadAll();
   }
   // Add any library exercises this device doesn't have yet (never touches existing ones).

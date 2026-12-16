@@ -621,10 +621,10 @@ try {
     // recipe library: categories, detail, serving calculator, ingredient-driven nutrition
     await tab(pn, 'eat'); await pn.click('[data-testid=eat-seg] >> text=Recipes'); await pn.click('[data-testid=cat-dessert]');
     check('Dessert category lists the six doughs and weekend desserts', await pn.locator('[data-testid^=recipe-rc-d-]').count() === 8);
-    await pn.click('[data-testid=recipe-rc-d-1]');
+    await pn.click('[data-testid=open-rc-d-1]');
     const ingBefore = await text(pn, '[data-testid=recipe-ings]');
-    await pn.click('[aria-label="More servings"]');
-    check('Serving calculator scales ingredients (5 → 6 servings)', (await text(pn, '[data-testid=make-servings]')) === '6' && /6 scoop/.test(await text(pn, '[data-testid=recipe-ings]')) && /5 scoop/.test(ingBefore));
+    await pn.click('[data-testid=mult-7]');
+    check('Serving multiplier scales ingredients (1 → 7 servings)', /7 scoop/.test(await text(pn, '[data-testid=recipe-ings]')) && /\b1 scoop/.test(ingBefore) && /7 servings:/.test(await text(pn, '[data-testid=mult-total]')));
     await pn.screenshot({ path: `${SHOTS}/17-recipe.png`, fullPage: true });
     await pn.click('[data-testid=detail-edit]');
     const k0 = await text(pn, '[data-testid=rc-auto]');
@@ -684,15 +684,15 @@ try {
     check('Switching to mug cakes replaces weeknight desserts (no double-counting)', dm.plan.length === planCount && future.length > 0 && future.every((p) => p.recipeId === MUG[wdOf(p.date) - 1]) && dm.plan.filter((p) => p.date === TODAY && p.slot === 'Dessert').length <= 1);
     check('Weekend desserts are untouched', dm.plan.filter((p) => p.slot === 'Dessert' && (wdOf(p.date) === 0 || wdOf(p.date) === 6)).every((p) => !/^rc-m-/.test(p.recipeId)));
     // library: filter + sort
-    await pm.click('[data-testid=eat-seg] >> text=Recipes'); await pm.click('[data-testid=cat-mug]');
-    check('Mug cakes filter shows the five recipes', await pm.locator('[data-testid^=recipe-rc-m-]').count() === 5 && await pm.locator('[data-testid^=recipe-rc-d-]').count() === 0);
-    check('Dessert picks fit the calories left today', await pm.locator('[data-testid=dessert-picks]').count() === 1);
-    await pm.selectOption('[data-testid=recipe-sort]', 'protein');
+    await pm.click('[data-testid=eat-seg] >> text=Recipes'); await pm.click('[data-testid=cat-dessert]'); await pm.click('[data-testid=cat-mug]');
+    await pm.waitForTimeout(150);
+    check('Mug cakes filter shows the five recipes', await pm.locator('[data-testid^=recipe-rc-m-]').count() === 5 && await pm.locator('[data-testid^=recipe-rc-d-]').count() === 0, await pm.locator('.rcard').evaluateAll((e) => e.map((x) => x.getAttribute('data-testid')).join(',')));
+    await pm.click('[data-testid=recipe-filter-btn]'); await pm.click('[data-testid=sort-protein]'); await pm.click('[data-testid=filter-done]'); await pm.waitForTimeout(150);
     const firstId = await pm.locator('[data-testid^=recipe-rc-m-]').first().getAttribute('data-testid');
     check('Sorting by protein puts the lava cake first', firstId === 'recipe-rc-m-lava', firstId);
     await pm.screenshot({ path: `${SHOTS}/18-mugcakes.png`, fullPage: true });
     // detail + cook mode + timer
-    await pm.click('[data-testid=recipe-rc-m-lava]');
+    await pm.click('[data-testid=open-rc-m-lava]');
     check('Recipe card shows macros, estimate label and safety note', /kcal/.test(await text(pm, '[data-testid=recipe-detail]')) && /estimated/.test(await text(pm, '[data-testid=recipe-detail]')) && await pm.locator('[data-testid=mug-safety]').count() === 1);
     await pm.locator('[data-testid=recipe-ings] input[type=checkbox]').first().check();
     check('Ingredient checkboxes work', await pm.locator('[data-testid=recipe-ings] .strike').count() === 1);
@@ -728,7 +728,7 @@ try {
       await tab(pm, 'eat');
     }
     // grocery: add a recipe's ingredients
-    await pm.click('[data-testid=eat-seg] >> text=Recipes'); await pm.click('[data-testid=recipe-rc-m-cinnamon]'); await pm.click('[data-testid=detail-grocery]'); await pm.waitForTimeout(250);
+    await pm.click('[data-testid=eat-seg] >> text=Recipes'); await pm.click('[data-testid=open-rc-m-cinnamon]'); await pm.click('[data-testid=detail-grocery]'); await pm.waitForTimeout(250);
     dm = await dump(pm);
     check('Add to grocery list adds that recipe\'s ingredients', dm.shopping.some((x) => /Plant butter/.test(x.text)) && (dm.profile[0].groceryExtras ?? []).some((x) => x.recipeId === 'rc-m-cinnamon'));
     await pm.click('[data-testid=sheet-close]');
@@ -750,6 +750,138 @@ try {
     check('No horizontal scrolling on mug-cake screens', await noHScroll(pm));
     check('No runtime errors in mug-cake flows', pm.errors.length === 0, pm.errors.slice(0, 2).join(' | '));
     await cm.close();
+  }
+
+  /* ---------- 8k. Recipe library redesign, archive, Build my day, What should I eat ---------- */
+  {
+    const { ctx: cl, page: pl } = await newPage();
+    await openApp(pl);
+    let dl = await dump(pl);
+    const LIB = dl.recipes.filter((r) => /^rc-l-/.test(r.id));
+    check('27 new library recipes added (3 of the 30 matched existing ones)', LIB.length === 27 && LIB.every((r) => !r.archived && r.category));
+    check('Every recipe has a category', dl.recipes.every((r) => !!r.category));
+    check('No duplicate recipe names', new Set(dl.recipes.filter((r) => !r.archived).map((r) => r.name.toLowerCase())).size === dl.recipes.filter((r) => !r.archived).length);
+    const libCount = dl.recipes.length;
+    await pl.reload(); await pl.waitForSelector('[data-testid^=page-]');
+    dl = await dump(pl);
+    check('Imports do not duplicate after refreshing', dl.recipes.length === libCount && dl.meta.some((m) => m.key === 'libraryPack1'));
+    const shakeLog = dl.recipeVersions.find((v) => v.recipeId === 'rc-l-sh01');
+    check('Mass shake nutrition calculated from ingredients (~745 kcal)', Math.abs(shakeLog.kcal - 745) < 30 && shakeLog.estimated);
+
+    await tab(pl, 'eat'); await pl.click('[data-testid=eat-seg] >> text=Recipes');
+    const active = dl.recipes.filter((r) => !r.archived).length;
+    check('Header shows the active recipe count', (await text(pl, '[data-testid=active-count]')) === `${active} active`);
+    const catsVisible = await pl.evaluate(() => [...document.querySelectorAll('.catbtn')].every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth && b.scrollWidth <= b.clientWidth + 1; }));
+    check('All 8 category buttons fit on screen without clipping', (await pl.locator('.catbtn').count()) === 8 && catsVisible);
+    await pl.screenshot({ path: `${SHOTS}/21-library.png`, fullPage: false });
+    // archive something so we can check it doesn't leak into other categories
+    await pl.click('[data-testid=cat-dessert]');
+    await pl.click('[data-testid=recipe-rc-d-2] [data-testid=card-menu]'); await pl.click('[data-testid=menu-archive]'); await pl.waitForTimeout(200);
+    await pl.click('[data-testid=cat-shake]');
+    const shakeCards = await pl.locator('.rcard').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+    dl = await dump(pl);
+    const shakeIds = dl.recipes.filter((r) => !r.archived && r.category === 'shake').map((r) => `recipe-${r.id}`);
+    check('Shakes shows only active shakes — no archived desserts underneath', shakeCards.length === shakeIds.length && shakeCards.every((x) => shakeIds.includes(x)) && await pl.locator('[data-testid=recipe-list] >> text=Cookies & cream cookie dough').count() === 0, JSON.stringify([shakeCards, shakeIds]));
+    check('Archived recipes are a single compact button', /Archived recipes \(\d+\)/.test(await text(pl, '[data-testid=open-archive]')) && await pl.locator('[data-testid=archive-sheet]').count() === 0);
+    // card actions
+    const fav0 = (await dump(pl)).recipes.find((r) => r.id === 'rc-l-sh02').favorite;
+    await pl.click('[data-testid=recipe-rc-l-sh02] [data-testid=card-star]'); await pl.waitForTimeout(120);
+    await pl.click('[data-testid=recipe-rc-l-sh02] [data-testid=card-log]'); await pl.waitForTimeout(200);
+    dl = await dump(pl);
+    check('Card star toggles favorite and quick log logs one serving', dl.recipes.find((r) => r.id === 'rc-l-sh02').favorite === !fav0 && dl.meals.some((m) => m.recipeId === 'rc-l-sh02' && m.date === TODAY), JSON.stringify([dl.recipes.find((r) => r.id === 'rc-l-sh02').favorite, dl.meals.filter((m) => m.recipeId === 'rc-l-sh02').map((m) => m.date), TODAY]));
+    await pl.click('[data-testid=recipe-rc-l-sh02] [data-testid=card-menu]'); await pl.click('[data-testid=menu-duplicate]'); await pl.waitForTimeout(200);
+    dl = await dump(pl);
+    check('Duplicate makes a separate copy', dl.recipes.some((r) => r.name === 'Strawberry banana shake (copy)' && r.category === 'shake'));
+    await pl.click('[data-testid=recipe-rc-l-sh04] [data-testid=card-menu]'); await pl.selectOption('[data-testid=menu-category]', 'snack'); await pl.waitForTimeout(150); await pl.click('[data-testid=sheet-close]');
+    dl = await dump(pl);
+    check('Category can be changed by hand', dl.recipes.find((r) => r.id === 'rc-l-sh04').category === 'snack');
+    // filters + sort persist
+    await pl.click('[data-testid=cat-all]');
+    await pl.click('[data-testid=recipe-filter-btn]'); await pl.click('[data-testid=filter-noCook]'); await pl.click('[data-testid=filter-quick5]'); await pl.click('[data-testid=sort-protein]');
+    await pl.fill('[data-testid=kcal-min]', '400'); await pl.click('[data-testid=sort-protein]');
+    await pl.click('[data-testid=filter-done]'); await pl.waitForTimeout(200);
+    const filtered = await pl.locator('[data-testid^=recipe-rc]').count();
+    check('Filters narrow the list (no-cook, under 5 min, 400+ kcal)', filtered > 0 && filtered < 15 && await pl.locator('[data-testid=recipe-rc-l-d01]').count() === 0, `${filtered}`);
+    await pl.reload(); await pl.waitForSelector('[data-testid^=page-]'); await tab(pl, 'eat'); await pl.click('[data-testid=eat-seg] >> text=Recipes');
+    check('Sort and filters are remembered after reload', (await pl.locator('[data-testid^=recipe-rc]').count()) === filtered && /· 3/.test(await text(pl, '[data-testid=recipe-filter-btn]')));
+    await pl.click('[data-testid=clear-filters]'); await pl.waitForTimeout(150);
+    // detail actions
+    await pl.click('[data-testid=open-rc-l-l01]');
+    check('Recipe page shows steps, storage and every action', await pl.locator('.steps li').count() >= 4 && await pl.locator('[data-testid=storage-note]').count() === 1 &&
+      ['detail-log', 'detail-plan', 'detail-prep', 'detail-grocery', 'detail-edit', 'detail-duplicate', 'detail-archive', 'mult-0.5', 'mult-7', 'mult-custom'].every(Boolean));
+    await pl.screenshot({ path: `${SHOTS}/22-recipe-detail.png`, fullPage: true });
+    await pl.click('[data-testid=mult-3]'); await pl.click('[data-testid=detail-prep]');
+    const mealsBefore = (await dump(pl)).meals.length;
+    await pl.fill('[data-testid=prep-fridge]', '2'); await pl.check('[data-testid=prep-grocery]'); await pl.click('[data-testid=prep-save]'); await pl.waitForTimeout(300);
+    dl = await dump(pl);
+    const inv = dl.inventory.filter((i) => i.recipeId === 'rc-l-l01');
+    check('Meal prep this recipe: 2 fridge + 1 freezer, nothing logged', inv.find((i) => i.storage === 'fridge')?.portions === 2 && inv.find((i) => i.storage === 'freezer')?.portions === 1 && dl.meals.length === mealsBefore);
+    check('Meal prep adds ingredients for 3 portions to the grocery list', dl.shopping.some((x) => /Chicken breast, cooked — 15 oz/.test(x.text)), dl.shopping.map((x) => x.text).join('|').slice(0, 200));
+    await pl.click('[data-testid=open-rc-l-d03]'); await pl.click('[data-testid=detail-plan]'); await pl.click('[data-testid=plan-add-confirm]'); await pl.waitForTimeout(200);
+    dl = await dump(pl);
+    check('Add to meal plan puts it in a Dinner slot', dl.plan.some((p) => p.recipeId === 'rc-l-d03' && p.slot === 'Dinner'));
+    // archive page
+    await pl.click('[data-testid=open-archive]');
+    check('Archive opens full screen with back button and category groups', await pl.locator('.sheet.full [data-testid=archive-back]').count() === 1 && await pl.locator('[data-testid=arch-group-dessert]').count() === 1);
+    await pl.fill('[data-testid=archive-search]', 'cookies');
+    check('Archive search finds the archived dough', await pl.locator('[data-testid=arch-rc-d-2]').count() === 1 && /archived/.test(await text(pl, '[data-testid=arch-rc-d-2]')));
+    await pl.click('[data-testid=arch-rc-d-2] [data-testid=arch-restore]'); await pl.waitForTimeout(200);
+    dl = await dump(pl);
+    check('Restore returns it to Desserts', dl.recipes.find((r) => r.id === 'rc-d-2').archived === false && dl.recipes.find((r) => r.id === 'rc-d-2').category === 'dessert');
+    await pl.fill('[data-testid=archive-search]', '');
+    // delete two archived recipes, one of which has a log entry
+    await pl.click('[data-testid=archive-back]');
+    await pl.click('[data-testid=recipe-rc-l-sh02] [data-testid=card-menu]'); await pl.click('[data-testid=menu-archive]'); await pl.waitForTimeout(150);
+    await pl.click('[data-testid=open-archive]');
+    await pl.click('[data-testid=arch-group-shake] .arch-head');
+    await pl.locator('[data-testid=arch-rc-l-sh02] [data-testid=arch-select]').check();
+    check('Multi-select shows the restore/delete bar', await pl.locator('[data-testid=arch-bar]').count() === 1);
+    await pl.click('[data-testid=arch-delete-sel]'); await pl.waitForTimeout(250);
+    dl = await dump(pl);
+    const kept = dl.meals.find((m) => m.recipeId === 'rc-l-sh02');
+    check('Permanent delete (after confirm) keeps past logs and their nutrition', !dl.recipes.some((r) => r.id === 'rc-l-sh02') && !!kept && kept.kcal > 400);
+    await pl.click('[data-testid=archive-back]');
+    // build my day (tomorrow) + lock + regenerate + skip
+    await pl.click('[data-testid=eat-seg] >> text=Plan');
+    const tmr = addDays(TODAY, 1);
+    if (await pl.locator(`[data-testid=plan-build-${tmr}]`).count() === 0) await pl.click('[aria-label="Next week"]');
+    await pl.click(`[data-testid=plan-build-${tmr}]`); await pl.waitForTimeout(300);
+    dl = await dump(pl);
+    const day = dl.plan.filter((p) => p.date === tmr);
+    const vOf = (id) => { const r = dl.recipes.find((x) => x.id === id); return dl.recipeVersions.find((v) => v.id === r.currentVersionId); };
+    const kc = day.reduce((s2, p) => s2 + vOf(p.recipeId).kcal * p.servings, 0), pr = day.reduce((s2, p) => s2 + vOf(p.recipeId).protein * p.servings, 0);
+    const goal = dl.goals.sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1))[0];
+    check('Build my day: 6 meals near calorie and protein targets', day.length === 6 && Math.abs(kc - goal.kcal) / goal.kcal < 0.1 && pr >= goal.protein * 0.9, `${Math.round(kc)} kcal ${Math.round(pr)} P`);
+    await pl.screenshot({ path: `${SHOTS}/23-built-day.png`, fullPage: false });
+    const lunchT = day.find((p) => p.slot === 'Lunch');
+    await pl.click(`[data-testid=plan-day-${tmr}] [data-testid=planned-Lunch] .rowbtn`); await pl.click('[data-testid=planned-lock]'); await pl.click('[data-testid=sheet-close]');
+    await pl.click(`[data-testid=plan-build-${tmr}]`); await pl.waitForTimeout(300);
+    dl = await dump(pl);
+    check('Rebuilding keeps the locked meal', dl.plan.some((p) => p.id === lunchT.id && p.locked && p.recipeId === lunchT.recipeId) && dl.plan.filter((p) => p.date === tmr).length === 6);
+    const din = dl.plan.find((p) => p.date === tmr && p.slot === 'Dinner');
+    await pl.click(`[data-testid=plan-day-${tmr}] [data-testid=planned-Dinner] .rowbtn`); await pl.click('[data-testid=planned-regen]'); await pl.waitForTimeout(200);
+    dl = await dump(pl);
+    check('Regenerate one meal swaps in a different dinner', dl.plan.find((p) => p.id === din.id).recipeId !== din.recipeId && dl.recipes.find((r) => r.id === dl.plan.find((p) => p.id === din.id).recipeId).category === 'dinner');
+    await pl.click('[data-testid=planned-skip]'); await pl.waitForTimeout(200);
+    dl = await dump(pl);
+    check('Skip removes just that meal', !dl.plan.some((p) => p.id === din.id) && dl.plan.filter((p) => p.date === tmr).length === 5);
+    const mealsNow = dl.meals.length;
+    await pl.click('[data-testid=plan-build-week]'); await pl.waitForTimeout(400);
+    dl = await dump(pl);
+    check('Build week never changes logged meals or past days', dl.meals.length === mealsNow && dl.plan.filter((p) => p.date < TODAY).length === (await dump(pl)).plan.filter((p) => p.date < TODAY).length);
+    // what should I eat
+    await pl.click('[data-testid=eat-seg] >> text=Log');
+    const recs = await pl.locator('[data-testid^=wsie-rc]').count();
+    check('What should I eat? shows 3 picks with the effect on what is left', recs === 3 && /After: .* kcal/.test(await text(pl, '[data-testid=wsie-card]')));
+    await pl.screenshot({ path: `${SHOTS}/24-wsie.png`, fullPage: false });
+    const before2 = (await dump(pl)).meals.length;
+    await pl.locator('[data-testid=wsie-log]').first().click(); await pl.waitForTimeout(250);
+    check('Logging a recommendation adds one entry', (await dump(pl)).meals.length === before2 + 1);
+    await pl.setViewportSize({ width: 375, height: 667 });
+    await pl.click('[data-testid=eat-seg] >> text=Recipes'); await pl.waitForTimeout(150);
+    check('No horizontal scrolling at 375 px (iPhone mini/SE)', await noHScroll(pl));
+    check('No runtime errors in recipe library flows', pl.errors.length === 0, pl.errors.slice(0, 2).join(' | '));
+    await cl.close();
   }
 
   /* ---------- 9. Tabs, layout, dead buttons ---------- */

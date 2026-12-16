@@ -22,8 +22,13 @@ export function nowTimeFor(c: Ctx, date: ISODate, fallback = '12:00'): string {
 }
 
 /** Log servings of a saved meal. Takes prepped portions from inventory (fridge first) and, if given, completes a planned meal. */
-export function logRecipe(c: Ctx, recipeId: string, amount: number, date: ISODate = c.activeDate, opts: { plannedId?: string; toast?: boolean } = {}) {
+export function logRecipe(c: Ctx, recipeId: string, amount: number, date: ISODate = c.activeDate, opts: { plannedId?: string | null; toast?: boolean } = {}) {
   const d = c.latest();
+  // Eating something that's on today's plan ticks off that planned meal, so it's never counted twice.
+  if (opts.plannedId === undefined) {
+    const p = d.plan.find((x) => x.date === date && x.recipeId === recipeId && !(x.mealId && d.meals.some((m) => m.id === x.mealId)));
+    if (p) opts = { ...opts, plannedId: p.id };
+  }
   const r = d.recipes.find((x) => x.id === recipeId)!;
   const v = d.recipeVersions.find((x) => x.id === r.currentVersionId)!;
   const m = scaleRecipe(v, amount);

@@ -415,3 +415,83 @@ test('mug cakes: computed nutrition, dry/wet split, dessert switch replaces with
   const g = gf(d, '2026-12-16', '2026-12-19');
   assert.ok(g.some((l) => /Oat flour — ¾ cup/.test(l.text)), g.map((l) => l.text).join('|'));
 });
+
+test('recipe library: 27 new recipes import once, matches are not duplicated, categories assigned', async () => {
+  const { libraryPackAdditions, archivedImportMatches, categorizeOps, guessCategory, refreshSeedEstimates, traits } = await import('../src/lib/library');
+  const { LIBRARY_RECIPES, LIBRARY_MATCHES } = await import('../src/lib/library30');
+  assert.equal(LIBRARY_RECIPES.length + LIBRARY_MATCHES.length, 30);
+  const d = seeded();
+  const apply = (ops: any[]) => { for (const o of ops) { const st = (d as any)[o.store] as any[]; if ('del' in o) { const i = st.findIndex((x) => (x.id ?? x.key) === o.del); if (i >= 0) st.splice(i, 1); } else { const i = st.findIndex((x) => (x.id ?? x.key) === (o.put.id ?? o.put.key)); if (i >= 0) st[i] = o.put; else st.push(o.put); } } };
+  // an archived copy of one library recipe already exists → not re-imported, offered for restore
+  d.recipes.push({ id: 'rc-old-burrito', name: 'Breakfast Burrito', favorite: false, time: '08:00', currentVersionId: 'rv-old', archived: true, order: 0, createdAt: 0 });
+  const before = d.recipes.length;
+  apply(libraryPackAdditions(d, 0));
+  assert.equal(d.recipes.length - before, 26);
+  apply(libraryPackAdditions(d, 0));
+  assert.equal(d.recipes.length - before, 26, 'running the import again adds nothing');
+  assert.deepEqual(archivedImportMatches(d).map((r) => r.id), ['rc-old-burrito']);
+  for (const m of LIBRARY_MATCHES) assert.ok(d.recipes.some((r) => r.id === m.existingId), m.existingId);
+  apply(categorizeOps(d));
+  assert.ok(d.recipes.every((r) => r.category), 'every recipe has a category');
+  assert.equal(d.recipes.find((r) => r.id === 'rc-old-burrito')!.category, 'breakfast');
+  for (const [n, cat] of [['Protein mug cake', 'dessert'], ['Cookie dough', 'dessert'], ['Protein smoothie', 'shake'], ['Overnight oats', 'breakfast'], ['Chicken rice bowl', 'lunch'], ['Steak and potatoes', 'dinner'], ['Protein balls', 'snack']] as const)
+    assert.equal(guessCategory(n), cat, n);
+  const v = (id: string) => d.recipeVersions.find((x) => x.recipeId === id)!;
+  assert.ok(Math.abs(v('rc-l-sh01').kcal! - 745) < 40 && Math.abs(v('rc-l-l01').protein! - 53) < 6);
+  // estimates refresh only touches untouched seeded versions
+  const lemon = d.recipes.find((r) => r.id === 'rc-p-lemon-chicken')!;
+  d.recipeVersions.push({ ...v('rc-p-lemon-chicken'), id: 'rv-mine', version: 2, kcal: 999 }); lemon.currentVersionId = 'rv-mine';
+  const shakeV = v('rc-p-shake'); shakeV.kcal = 1;
+  const ops = refreshSeedEstimates(d);
+  assert.ok(ops.some((o: any) => o.put?.id === shakeV.id) && !ops.some((o: any) => o.put?.recipeId === 'rc-p-lemon-chicken'));
+  const t = traits(d.recipes.find((r) => r.id === 'rc-l-sh02')!, v('rc-l-sh02'));
+  assert.ok(t.noCook && t.quick5 && t.dairyFree);
+});
+
+test('build my day: hits calories and protein, never touches eaten or locked meals', async () => {
+  const { libraryPackAdditions, buildDay, regenerateMeal, recommend, copyPreviousDay } = await import('../src/lib/library');
+  const d = seeded();
+  for (const o of libraryPackAdditions(d, 0) as any[]) (d as any)[o.store].push(o.put);
+  for (const r of d.recipes) if (!r.category) r.category = 'snack';
+  const date = '2026-12-16';
+  const g = d.goals[0];
+  const res = buildDay(d, date, null, 3)!;
+  assert.equal(res.planned.length, 6);
+  assert.ok(Math.abs(res.totals.kcal - g.kcal) / g.kcal < 0.08, `kcal ${res.totals.kcal}`);
+  assert.ok(res.totals.protein >= g.protein * 0.9, `protein ${res.totals.protein}`);
+  for (const p of res.planned) assert.ok(p.servings >= 0.5 && p.servings <= 2);
+  // with breakfast eaten and dinner locked
+  d.plan = res.planned.map((p) => ({ ...p }));
+  const bf = d.plan.find((p) => p.slot === 'Breakfast')!;
+  d.meals.push({ id: 'm-bf', date, time: '08:20', name: 'x', source: 'recipe', recipeId: bf.recipeId, recipeVersionId: null, foodId: null, amount: 1, kcal: 600, protein: 40, carbs: 70, fat: 15, createdAt: 0, updatedAt: 0 });
+  bf.mealId = 'm-bf';
+  const dinner = d.plan.find((p) => p.slot === 'Dinner')!; dinner.locked = true;
+  const res2 = buildDay(d, date, null, 9)!;
+  const deleted = res2.ops.filter((o: any) => 'del' in o).map((o: any) => o.del);
+  assert.ok(!deleted.includes(bf.id) && !deleted.includes(dinner.id));
+  assert.equal(res2.planned.length, 4);
+  assert.ok(!res2.planned.some((p) => p.slot === 'Breakfast' || p.slot === 'Dinner'));
+  // later in the day, past slots are skipped
+  const res3 = buildDay({ ...d, plan: [] }, date, '17:00', 2)!;
+  assert.ok(res3.planned.length && res3.planned.every((p) => ['Snack', 'Dinner', 'Dessert'].includes(p.slot)), res3.planned.map((p) => p.slot).join());
+  // regenerate one meal: same slot/category, different recipe
+  const lunch = d.plan.find((p) => p.slot === 'Lunch')!;
+  const rg = regenerateMeal(d, lunch.id, 5) as any[];
+  assert.equal(rg.length, 1); assert.notEqual(rg[0].put.recipeId, lunch.recipeId);
+  assert.equal(d.recipes.find((r) => r.id === rg[0].put.recipeId)!.category, 'lunch');
+  assert.deepEqual(regenerateMeal(d, bf.id), [], 'eaten meals are never regenerated');
+  // copy previous day
+  const cp = copyPreviousDay(d, addDays(date, 1), 1) as any[];
+  assert.equal(cp.filter((o) => o.put).length, d.plan.length);
+  // what should I eat: 450 kcal / 30 g left late at night → a dessert or shake
+  const d2 = seeded(); for (const o of libraryPackAdditions(d2, 0) as any[]) (d2 as any)[o.store].push(o.put);
+  d2.meals.push({ id: 'm1', date, time: '19:00', name: 'day', source: 'manual', recipeId: null, recipeVersionId: null, foodId: null, amount: 1, kcal: g.kcal - 450, protein: g.protein - 30, carbs: g.carbs - 60, fat: g.fat - 15, createdAt: 0, updatedAt: 0 });
+  const late = recommend(d2, date, '21:30', false)!;
+  assert.equal(late.recs.length, 3);
+  for (const r of late.recs) { assert.ok(['dessert', 'shake'].includes(r.r.category!), late.recs.map((x) => x.r.name + ':' + x.r.category).join('|')); assert.ok(r.after.kcal >= -30, `${r.r.name} ${r.after.kcal}`); }
+  d2.meals[d2.meals.length - 1] = { ...d2.meals[d2.meals.length - 1], kcal: g.kcal - 700, protein: g.protein - 45 };
+  const noon = recommend(d2, date, '13:00', false)!;
+  assert.ok(/bowl|wrap|club|chicken|beef/i.test(noon.recs[0].r.name), noon.recs[0].r.name);
+  const low = recommend(d2, date, '15:00', true)!;
+  assert.ok(low.recs.some((r) => r.r.category === 'shake'));
+});

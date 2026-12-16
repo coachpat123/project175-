@@ -3,7 +3,8 @@ import { useApp, uid, type Op } from '../store';
 import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, Toggle } from './kit';
 import { DateBar, NutritionCard, QuickFavorites } from './Today';
 import { AddFoodButtons } from './FoodFlow';
-import { TodayMealsCard, PlanView, RecipeLibrary, PrepCenter } from './Nutrition';
+import { TodayMealsCard, PlanView, PrepCenter, WhatShouldIEat } from './Nutrition';
+import { RecipeLibrary } from './Recipes';
 import { fmtDate, fmtClock, addDays } from '../lib/dates';
 import { scaleRecipe, MACROS, type Macro } from '../lib/calc';
 import { logRecipe, nowTimeFor } from '../actions';
@@ -207,6 +208,7 @@ function LogView() {
       <NutritionCard />
       <TodayMealsCard />
       <AddFoodButtons />
+      {c.activeDate === c.today && <WhatShouldIEat inline />}
       <p className="sect">Your meals · tap to log one serving</p>
       <QuickFavorites />
       <div className="row3">

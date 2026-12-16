@@ -58,7 +58,7 @@ function Modal() {
   if (!c.modal) return null;
   return (
     <div className="scrim" onClick={(e: { target: unknown; currentTarget: unknown }) => { if (e.target === e.currentTarget) c.closeModal(); }}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={c.modal.title} ref={ref} data-testid="sheet">
+      <div className={c.modal.full ? "sheet full" : "sheet"} role="dialog" aria-modal="true" aria-label={c.modal.title} ref={ref} data-testid="sheet">
         <header className="sheet-h"><h2>{c.modal.title}</h2><button type="button" className="iconbtn" aria-label="Close" onClick={c.closeModal} data-testid="sheet-close"><Icon name="x" /></button></header>
         <div className="sheet-b">{c.modal.body()}</div>
       </div>

@@ -38,6 +38,10 @@ export interface Profile {
   groceryExtras?: { recipeId: string; servings: number }[];
   /** Date range the grocery list was last built for. */
   groceryRange?: { from: string; to: string } | null;
+  /** Recipe library view: remembered category, sort and filters. */
+  recipePrefs?: RecipePrefs;
+  /** Low appetite: "What should I eat?" leans toward shakes and calorie-dense picks. */
+  lowAppetite?: boolean;
   goalType?: 'gain' | 'lose' | 'maintain';
   updatedAt: number;
 }
@@ -181,6 +185,8 @@ export interface Recipe {
   /** Sub-type within a category, e.g. 'mug-cake' within desserts. */
   tags?: string[];
   favorite: boolean;
+  /** When it was archived (unknown for older archives). */
+  archivedAt?: number | null;
   time: string;
   currentVersionId: string;
   archived: boolean;
@@ -299,6 +305,10 @@ export interface ShoppingItem {
   createdAt: number;
 }
 
+export type RecipeSort = 'favorites' | 'frequent' | 'recent-eaten' | 'recent-added' | 'protein' | 'kcal-high' | 'kcal-low' | 'fastest' | 'az';
+export type RecipeFilter = 'quick5' | 'quick15' | 'highProtein' | 'highCal' | 'mealPrep' | 'noCook' | 'dairyFree';
+export interface RecipePrefs { cat: string; sort: RecipeSort; filters: RecipeFilter[]; kcal?: [number | null, number | null]; protein?: [number | null, number | null]; mugOnly?: boolean }
+
 export interface MealSlot { slot: string; time: string; recipeId: string; servings: number }
 /** Weekly meal template. recipeId 'rotation:dessert' means this week's dessert from the six-week rotation. */
 export interface MealTemplate { start: ISODate; days: Record<string, MealSlot[]>; dessertRotation: string[] }
@@ -312,6 +322,7 @@ export interface PlannedMeal {
   servings: number;
   mealId: string | null; // the logged entry once completed
   invUsed?: { id: string; n: number }[]; // prepped portions taken when completed (restored if un-completed)
+  locked?: boolean; // kept when the day is rebuilt
   createdAt: number;
 }
 
