@@ -8,6 +8,7 @@ import { saveCheckin, startSession, activeSession, logRecipe } from '../actions'
 import { todaySummary } from '../lib/summary';
 import { EntrySheet } from './Eat';
 import { WorkoutPicker } from './Train';
+import { AddFoodButtons } from './FoodFlow';
 
 export function DateBar() {
   const c = useApp();
@@ -323,6 +324,7 @@ export function Today() {
       <WeightCard />
       <WorkoutCard />
       <NutritionCard />
+      <AddFoodButtons />
       <QuickFavorites />
       <RecentMeals />
       <Supplements />

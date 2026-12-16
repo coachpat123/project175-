@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useApp, uid, type Op } from '../store';
 import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, copyText, cx, Toggle } from './kit';
 import { DateBar, NutritionCard, QuickFavorites } from './Today';
+import { AddFoodButtons } from './FoodFlow';
 import { fmtDate, fmtClock, addDays } from '../lib/dates';
 import { scaleRecipe, shoppingList, MACROS, type Macro } from '../lib/calc';
 import { logRecipe, nowTimeFor } from '../actions';
@@ -203,7 +204,8 @@ function LogView() {
   return (
     <>
       <NutritionCard />
-      <p className="sect">Tap to log one serving</p>
+      <AddFoodButtons />
+      <p className="sect">Your meals · tap to log one serving</p>
       <QuickFavorites />
       <div className="row3">
         <Btn onClick={() => c.openModal({ title: 'Quick add', body: () => <QuickAdd /> })} testid="quick-add"><Icon name="plus" /> Quick add</Btn>

@@ -10,6 +10,7 @@ import {
 import { lateNightChoice, localDate, addDays, weekStart, weekday } from '../src/lib/dates';
 import { buildBackup, validateBackup, csvExports } from '../src/lib/backup';
 import { estimateTargets, TEMPLATES, dayOptions } from '../src/lib/templates';
+import { FOOD_LIBRARY, macrosForGrams, defaultPortion, unitsFor, amountLabel } from '../src/lib/foodlib';
 import { weeklySummary } from '../src/lib/summary';
 
 const NOW = Date.UTC(2026, 11, 15, 20, 0); // Tue Dec 15 2026, 2 PM Chicago
@@ -249,4 +250,22 @@ test('weekly review never suggests eating more for a fat-loss goal', () => {
   d.profile[0] = { ...d.profile[0], goalType: 'lose' };
   const a = weeklyReview(d, TODAY).action;
   assert.equal(a.kind, 'hold');
+});
+
+test('food library: portions, units and macro math', () => {
+  const ck = FOOD_LIBRARY.find((f) => f.id === 'lib-chicken-breast')!;
+  const p = defaultPortion(ck);
+  assert.equal(amountLabel(p.count, p.unit), '6 oz');
+  assert.equal(Math.round(macrosForGrams(ck.per100, p.grams).kcal), 281);
+  const rice = FOOD_LIBRARY.find((f) => f.id === 'lib-rice-white')!;
+  const bowl = macrosForGrams(ck.per100, p.grams).kcal + macrosForGrams(rice.per100, 158).kcal;
+  assert.equal(Math.round(bowl), 486);
+  assert.ok(unitsFor(rice.units).some((u) => u.label === 'g') && unitsFor(rice.units).some((u) => u.label === 'oz'));
+  assert.equal(new Set(FOOD_LIBRARY.map((f) => f.id)).size, FOOD_LIBRARY.length);
+  for (const f of FOOD_LIBRARY) { const k = f.per100; assert.ok(Math.abs(4 * k.protein + 4 * k.carbs + 9 * k.fat - k.kcal) < k.kcal * 0.2 + 15, f.name); }
+});
+
+test('new installs hide the example meals', () => {
+  const d = seeded();
+  assert.ok(d.recipes.every((r) => r.archived && !r.favorite));
 });

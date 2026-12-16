@@ -48,12 +48,19 @@ const putRecords = (page, ops) => page.evaluate((ops) => new Promise((res, rej) 
     tx.oncomplete = () => { db.close(); res(true); }; tx.onerror = () => rej(tx.error);
   };
 }), ops);
+// New installs hide the example meals; most checks use them, so restore them like a user would from Recipes → Archived.
+async function useDemoMeals(page) {
+  await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => { const tx = r.result.transaction('recipes', 'readwrite'); const st = tx.objectStore('recipes');
+    const q = st.getAll(); q.onsuccess = () => { for (const x of q.result) st.put({ ...x, archived: false, favorite: true }); }; tx.oncomplete = () => { r.result.close(); res(); }; }; }));
+  await page.reload(); await page.waitForSelector('[data-testid=page-today]');
+}
 // Fresh browsers show setup first; most checks start from the skipped (default) state.
 async function openApp(page) {
   await page.goto(URL);
   await page.waitForSelector('[data-testid=onboarding], [data-testid=page-today]');
   if (await page.locator('[data-testid=ob-skip]').count()) { await page.click('[data-testid=ob-skip]'); }
   await page.waitForSelector('[data-testid=page-today]');
+  await useDemoMeals(page);
 }
 const text = (page, sel) => page.locator(sel).first().innerText();
 const tab = (page, t) => page.click(`[data-testid=tab-${t}]`);
@@ -78,7 +85,8 @@ try {
     await po.selectOption('[data-testid=ob-day-3]', 'Recovery run & mobility');
     await po.screenshot({ path: `${SHOTS}/00-onb-week.png` });
     await po.click('[data-testid=ob-next]');
-    await po.click('[data-testid=ob-food-rc-chicken-rice]'); await po.click('[data-testid=ob-food-rc-protein-water]');
+    check('Setup food list is generic', !(await po.locator('[data-testid^=ob-food-rc-]').count()) && await po.locator('[data-testid=ob-lib-lib-chicken-breast]').count() === 1);
+    await po.click('[data-testid=ob-lib-lib-chicken-breast]'); await po.click('[data-testid=ob-lib-lib-rice-white]');
     await po.fill('[data-testid=ob-cf-name]', 'Protein bar'); await po.fill('[data-testid=ob-cf-kcal]', '210'); await po.click('[data-testid=ob-cf-add]');
     await po.screenshot({ path: `${SHOTS}/00-onb-foods.png` });
     await po.click('[data-testid=ob-next]');
@@ -90,7 +98,7 @@ try {
     const favs = d0.recipes.filter((r) => r.favorite && !r.archived).map((r) => r.name);
     check('Setup saves profile, goal type and targets', prof.name === 'Sam' && prof.heightIn === 70 && prof.goalWeight === 170 && prof.goalType === 'lose' && d0.goals.length === 1 && d0.goals[0].kcal === kcal);
     check('Setup saves the chosen program and week', prog.days['1'].title === 'Upper' && prog.days['3'].type === 'run' && prog.days['2'].title === 'Lower');
-    check('Only picked foods become one-tap favorites', favs.length === 3 && favs.includes('Protein bar') && favs.includes('Chicken breast & rice'));
+    check('Only picked foods become one-tap favorites', favs.length === 3 && favs.includes('Protein bar') && favs.includes('Chicken breast · 6 oz') && favs.includes('White rice · 1 cup'), favs.join(', '));
     check('Today shows goal direction for fat loss', /10 lb to lose/i.test(await text(po, '[data-testid=to-gain]')));
     await po.reload(); await po.waitForSelector('[data-testid=page-today]');
     check('Setup does not reappear after reload', !(await po.locator('[data-testid=onboarding]').count()));
@@ -105,6 +113,8 @@ try {
   check('First launch shows setup', true);
   await page.click('[data-testid=ob-skip]');
   await page.waitForSelector('[data-testid=page-today]');
+  check('New installs show no personal example meals', !(await page.locator('.fav').count()));
+  await useDemoMeals(page);
   check('Fresh profile shows starting → goal weight (160 → 170 placeholders)', (await text(page, '[data-testid=goal-line]')).replace(/\s/g, '') === '160→170');
   check('Shows lb to gain', /10 lb to gain/i.test(await text(page, '[data-testid=to-gain]')));
   check('Shows 2,900 kcal target', /2,900/.test(await text(page, '[data-testid=total-kcal]')));
@@ -522,6 +532,30 @@ try {
     df = await dump(pf);
     check('Incline press set logged from the floating button', df.sets.filter((x) => x.exerciseId === 'ex-incline-db').length === 1);
     await cf2.close();
+  }
+
+  /* ---------- 8g. Single foods and meals built from foods ---------- */
+  {
+    const { ctx: cg, page: pg } = await newPage();
+    await openApp(pg);
+    await pg.click('[data-testid=add-food]'); await pg.fill('[data-testid=food-search]', 'chicken br');
+    await pg.click('[data-testid=food-lib-chicken-breast]');
+    check('Chicken defaults to 6 oz ≈ 281 kcal', (await pg.inputValue('[data-testid=food-count]')) === '6' && /281/.test(await text(pg, '[data-testid=food-macros]')));
+    await pg.selectOption('[data-testid=food-unit]', 'g'); await pg.fill('[data-testid=food-count]', '200');
+    check('Grams work too (200 g = 330 kcal)', /330/.test(await text(pg, '[data-testid=food-macros]')));
+    await pg.click('[data-testid=food-add]'); await pg.waitForTimeout(200);
+    check('Single food logs with its amount', (await text(pg, '[data-testid=eaten-kcal]')) === '330');
+    await pg.click('[data-testid=build-meal]');
+    await pg.fill('[data-testid=food-search]', 'chicken breast'); await pg.click('[data-testid=food-lib-chicken-breast]'); await pg.click('[data-testid=food-add]');
+    await pg.click('[data-testid=builder-add]'); await pg.fill('[data-testid=food-search]', 'white rice'); await pg.click('[data-testid=food-lib-rice-white]'); await pg.click('[data-testid=food-add]');
+    check('Meal builder adds chicken + rice = 486 kcal', /486/.test(await text(pg, '[data-testid=builder-total]')));
+    await pg.screenshot({ path: `${SHOTS}/13-builder.png` });
+    await pg.fill('[data-testid=builder-name]', 'Chicken bowl');
+    check('Duplicate meal names are blocked', await pg.locator('[data-testid=builder-dup]').isVisible() && await pg.locator('[data-testid=builder-log]').isDisabled());
+    await pg.fill('[data-testid=builder-name]', 'Chicken & rice bowl'); await pg.click('[data-testid=builder-log]'); await pg.waitForTimeout(250);
+    const k816 = await text(pg, '[data-testid=eaten-kcal]'); const favN = await pg.locator('.fav', { hasText: 'Chicken & rice bowl' }).count();
+    check('Built meal logs and becomes a one-tap meal', k816 === '816' && favN === 1, `${k816} kcal, ${favN} fav`);
+    await cg.close();
   }
 
   /* ---------- 9. Tabs, layout, dead buttons ---------- */

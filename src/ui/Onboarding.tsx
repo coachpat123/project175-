@@ -6,6 +6,8 @@ import { goalOn, carbsFor } from '../lib/calc';
 import { dayName } from '../lib/dates';
 import { programChange, newGoal } from '../actions';
 import { AuthSheet } from './Account';
+import { libFavoriteRecords, POPULAR_FOODS } from './FoodFlow';
+import { FOOD_LIBRARY, defaultPortion, amountLabel, macrosForGrams } from '../lib/foodlib';
 import type { DayPlan, Recipe, RecipeVersion, Supplement } from '../lib/types';
 
 const STEPS = ['Welcome', 'About you', 'Targets', 'Program', 'Your week', 'Foods', 'Supplements'];
@@ -44,7 +46,8 @@ export function Onboarding() {
   const chooseTpl = (x: ProgramTemplate) => { setTpl(x); setWeek(JSON.parse(JSON.stringify(x.days))); setLiftDays(Object.values(x.days).filter((d) => d.type === 'lift').length); };
 
   // Foods
-  const recipes = [...c.data.recipes].sort((a, b) => a.order - b.order);
+  const recipes = [...c.data.recipes].filter((r) => !r.archived).sort((a, b) => a.order - b.order);
+  const [libPicks, setLibPicks] = useState<Record<string, boolean>>({});
   const [foods, setFoods] = useState<Record<string, boolean>>(() => Object.fromEntries(recipes.map((r) => [r.id, fresh ? false : r.favorite && !r.archived])));
   const [customFoods, setCustomFoods] = useState<{ name: string; kcal: number; protein: number | null }[]>([]);
   const [cf, setCf] = useState({ name: '', kcal: '', protein: '' });
@@ -75,6 +78,7 @@ export function Onboarding() {
       const on = !!foods[r.id];
       if (on !== (r.favorite && !r.archived)) ops.push({ store: 'recipes', put: { ...r, favorite: on, archived: !on } as Recipe });
     }
+    ops.push(...libFavoriteRecords(Object.keys(libPicks).filter((k) => libPicks[k]), now));
     customFoods.forEach((f, i) => {
       const rid = uid('rc-'), vid = uid('rv-');
       ops.push({ store: 'recipeVersions', put: { id: vid, recipeId: rid, version: 1, name: f.name, ingredients: [], batchYield: 1, portionGrams: null, kcal: f.kcal, protein: f.protein, carbs: null, fat: null, createdAt: now } as RecipeVersion });
@@ -191,7 +195,18 @@ export function Onboarding() {
         {step === 5 && (
           <div className="sheet-form">
             <h2>Foods you eat most</h2>
-            <p className="muted small">Picked foods become one-tap buttons on Today. Nutrition is approximate — edit anything in Eat → Recipes.</p>
+            <p className="muted small">Picked foods become one-tap buttons on Today at the portion shown — change portions anytime. You can also search any food or build a meal from foods in Eat.</p>
+            <div className="onb-foods">
+              {POPULAR_FOODS.map((id) => {
+                const lib = FOOD_LIBRARY.find((x) => x.id === id)!; const p0 = defaultPortion(lib); const on = !!libPicks[id];
+                return (
+                  <button key={id} type="button" className={cx('chip', 'foodchip', on && 'on')} aria-pressed={on} onClick={() => setLibPicks({ ...libPicks, [id]: !on })} data-testid={`ob-lib-${id}`}>
+                    {on && <Icon name="check" size={16} />}<span>{lib.name.replace(/, .*$/, '')}<small> · {amountLabel(p0.count, p0.unit)} · {fmt(macrosForGrams(lib.per100, p0.grams).kcal)} kcal</small></span>
+                  </button>
+                );
+              })}
+            </div>
+            {recipes.length > 0 && <p className="sect">Your saved meals</p>}
             <div className="onb-foods">
               {recipes.map((r) => {
                 const v = c.data.recipeVersions.find((x) => x.id === r.currentVersionId);

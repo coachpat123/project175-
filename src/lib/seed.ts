@@ -150,14 +150,15 @@ export function seedData(today: string, now: number): Partial<AppData> {
   const program: ProgramVersion = { id: 'prog-seed', effectiveFrom: '2000-01-01', days, note: 'Starting program', createdAt: now };
   const recipes: Recipe[] = []; const recipeVersions: RecipeVersion[] = [];
   RECIPES.forEach(([id, name, time, kcal, ings], i) => {
-    recipes.push({ id: `rc-${id}`, name, favorite: true, time, currentVersionId: `rv-${id}-1`, archived: false, order: i, createdAt: now });
+    recipes.push({ id: `rc-${id}`, name, favorite: false, time, currentVersionId: `rv-${id}-1`, archived: true, order: i, createdAt: now });
     recipeVersions.push({ id: `rv-${id}-1`, recipeId: `rc-${id}`, version: 1, name,
       ingredients: ings.map(([n, q, u]) => ({ name: n, qty: q, unit: u })), batchYield: 1, portionGrams: null,
       kcal, protein: null, carbs: null, fat: null, createdAt: now });
   });
+  // Example meals ship hidden on new installs (restorable in Eat → Recipes → Archived); setup picks generic foods instead.
   for (const [, list, base] of FOOD_BATCHES) {
     const add = mainFoodRecords(now, list, base);
-    recipes.push(...add.recipes); recipeVersions.push(...add.recipeVersions);
+    recipes.push(...add.recipes.map((r) => ({ ...r, favorite: false, archived: true }))); recipeVersions.push(...add.recipeVersions);
   }
   const supplements: Supplement[] = SUPPS.map((name, i) => ({ id: `sp-${i + 1}`, name, dose: '', unit: '', time: '', caffeine: '', notes: '', archived: false, order: i, createdAt: now }));
   return { profile: [profile], goals: [goal], exercises, programs: [program], recipes, recipeVersions, supplements };

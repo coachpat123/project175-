@@ -164,7 +164,7 @@ export interface Symptom {
   createdAt: number;
 }
 
-export interface Ingredient { name: string; qty: number | null; unit: string }
+export interface Ingredient { name: string; qty: number | null; unit: string; foodId?: string; grams?: number }
 
 export interface Recipe {
   id: string;
@@ -202,6 +202,8 @@ export interface Food {
   protein: number | null;
   carbs: number | null;
   fat: number | null;
+  /** Household units (label + grams) for foods entered per 100 g. */
+  units?: { label: string; grams: number }[];
   archived: boolean;
   createdAt: number;
 }

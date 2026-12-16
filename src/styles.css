@@ -319,3 +319,10 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .rest-t small { font-size: .6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--tx2); }
 .rest-t .rest-next { text-transform: none; letter-spacing: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 52vw; }
 .rest-t b { font-size: 1.5rem; line-height: 1.1; }
+
+.addfood { margin-top: -2px; }
+.amount-row { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
+.inp.huge-sm { font-size: 1.75rem; font-weight: 750; text-align: center; min-height: 60px; }
+.macro-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: var(--bg2); border-radius: 12px; padding: 10px; text-align: center; }
+.macro-strip span { display: flex; flex-direction: column; } .macro-strip b { font-size: 1.125rem; } .macro-strip small { color: var(--tx3); font-size: .6875rem; text-transform: uppercase; letter-spacing: .04em; }
+.macro-strip.total { border: 1px solid var(--ac); }
