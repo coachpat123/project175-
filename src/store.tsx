@@ -3,7 +3,7 @@ import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from '
 import { getSession, syncNow, queueRestore, resumeTracking, type Session } from './lib/sync';
 import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises } from './lib/seed';
 import { planPackAdditions, planPackActivate, mugPackAdditions, CATEGORY_BY_ID } from './lib/plan';
-import { libraryPackAdditions, refreshSeedEstimates, categorizeOps } from './lib/library';
+import { libraryPackAdditions, refreshSeedEstimates, categorizeOps, guessCategory } from './lib/library';
 import type { Recipe } from './lib/types';
 import { keyOf, type AppData, type StoreName, type Profile, type Goal, type ISODate } from './lib/types';
 import { localDate, lateNightChoice } from './lib/dates';
@@ -135,7 +135,7 @@ export async function bootData(): Promise<AppData> {
     const ops: Op[] = [];
     for (const [key, list, base] of pending) {
       const add = mainFoodRecords(now, list, base);
-      add.recipes.forEach((r, i) => { if (!have.has(r.id)) ops.push({ store: 'recipes', put: r }, { store: 'recipeVersions', put: add.recipeVersions[i] }); });
+      add.recipes.forEach((r, i) => { if (!have.has(r.id)) ops.push({ store: 'recipes', put: { ...r, category: CATEGORY_BY_ID[r.id] ?? guessCategory(r.name) } }, { store: 'recipeVersions', put: add.recipeVersions[i] }); });
       ops.push({ store: 'meta', put: { key, value: now } });
     }
     await write(ops);

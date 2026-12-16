@@ -114,11 +114,17 @@ export const STAPLES: FoodSeed[] = [
     [['Cooked chicken breast', 6, 'oz'], ['Cooked white rice', 1, 'cup']]],
 ];
 
+// Packaged snacks (label values).
+export const SNACKS: FoodSeed[] = [
+  ['solely-fruit-jerky', 'Solely organic fruit jerky', '16:30', [80, 1, 17, 0], [['Solely organic fruit jerky', 1, 'strip (23 g)']]],
+];
+
 /** One-time food batches; each key marks a batch as added on a device. */
 export const FOOD_BATCHES: [key: string, list: FoodSeed[], orderBase: number][] = [
   ['seedFoods2', MAIN_FOODS, -100],
   ['seedFoods3', FAST_FOODS, -50],
   ['seedFoods4', STAPLES, -110],
+  ['seedFoods5', SNACKS, -40],
 ];
 
 export function mainFoodRecords(now: number, list: FoodSeed[] = MAIN_FOODS, orderBase = -100): { recipes: Recipe[]; recipeVersions: RecipeVersion[] } {

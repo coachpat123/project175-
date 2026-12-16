@@ -771,6 +771,8 @@ try {
     const LIB = dl.recipes.filter((r) => /^rc-l-/.test(r.id));
     check('27 new library recipes added (3 of the 30 matched existing ones)', LIB.length === 27 && LIB.every((r) => !r.archived && r.category));
     check('Every recipe has a category', dl.recipes.every((r) => !!r.category));
+    const jerky = dl.recipes.find((r) => r.id === 'rc-solely-fruit-jerky');
+    check('Solely fruit jerky is a one-tap snack at 80 kcal', jerky?.category === 'snack' && !jerky.archived && dl.recipeVersions.find((v) => v.id === jerky.currentVersionId)?.kcal === 80);
     check('No duplicate recipe names', new Set(dl.recipes.filter((r) => !r.archived).map((r) => r.name.toLowerCase())).size === dl.recipes.filter((r) => !r.archived).length);
     const libCount = dl.recipes.length;
     await pl.reload(); await pl.waitForSelector('[data-testid^=page-]');

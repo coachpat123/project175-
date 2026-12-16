@@ -20,7 +20,7 @@ const EMOJI: [RegExp, string][] = [
   [/teriyaki/, '🍣'], [/salmon|tuna|fish/, '🐟'], [/buffalo|wrap/, '🫔'], [/taco/, '🌮'], [/pasta|pesto|spaghetti/, '🍝'],
   [/burger|cheeseburger/, '🍔'], [/steak|sirloin/, '🥩'], [/lemon/, '🍋'], [/garlic chicken/, '🧄'], [/nugget/, '🐔'],
   [/cane|tenders|wings/, '🍗'], [/protein balls|energy balls/, '🍡'], [/roll-up|hummus/, '🥙'], [/apple/, '🍎'],
-  [/trail mix|almond|nut mix/, '🥜'], [/strawberr/, '🍓'], [/blueberr/, '🫐'], [/mango|tropical|pineapple/, '🥭'],
+  [/trail mix|almond|nut mix/, '🥜'], [/fruit jerky|fruit leather/, '🥭'], [/strawberr/, '🍓'], [/blueberr/, '🫐'], [/mango|tropical|pineapple/, '🥭'],
   [/cookies and cream|cookies & cream|oreo/, '🍪'], [/birthday/, '🎂'], [/banana bread|banana/, '🍌'], [/cinnamon roll|snickerdoodle|cinnamon/, '🍥'],
   [/lava|brownie|chocolate pb|twix/, '🍫'], [/pudding/, '🍮'], [/ice cream/, '🍨'], [/cookie dough|cookie/, '🍪'], [/mug cake|cake/, '🧁'],
   [/mass shake|peanut butter/, '🥜'], [/protein water|water/, '💧'], [/goldfish|cracker/, '🐠'], [/shake|smoothie/, '🥤'],
