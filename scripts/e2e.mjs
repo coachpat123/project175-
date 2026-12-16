@@ -501,7 +501,16 @@ try {
     await tab(pf, 'train'); await pf.click('[data-testid=train-seg] >> text=Week'); await pf.click(`[data-testid=start-${MONDAY}]`);
     await pf.waitForSelector('[data-testid=fab]');
     check('Floating button offers to log set 1', /Log set 1/.test(await text(pf, '[data-testid=fab]')));
-    for (let i = 0; i < 3; i++) { await pf.click('[data-testid=fab]'); await pf.waitForTimeout(250); }
+    await pf.click('[data-testid=fab]'); await pf.waitForTimeout(250);
+    check('Rest timer says what is next', /Next: Set 2 · Barbell bench press/.test(await text(pf, '[data-testid=rest-next]')));
+    await pf.locator('[data-testid=rest-bar]').screenshot({ path: `${SHOTS}/12-rest.png` });
+    await pf.click('[data-testid=ex-ex-bench] [data-testid=ex-done]'); await pf.waitForTimeout(300);
+    check('Exercise check box jumps to the next exercise', await pf.locator('[data-testid=ex-ex-incline-db].open').count() === 1 && await pf.locator('[data-testid=ex-ex-bench].open').count() === 0
+      && /Next: Set 1 · Incline dumbbell press/.test(await text(pf, '[data-testid=rest-next]')));
+    await pf.click('[data-testid=ex-ex-bench] [data-testid=ex-done]'); await pf.waitForTimeout(200);
+    if (!(await pf.locator('[data-testid=ex-ex-bench].open').count())) await pf.click('[data-testid=ex-ex-bench] .exhead');
+    await pf.waitForTimeout(200);
+    for (let i = 0; i < 2; i++) { await pf.click('[data-testid=fab]'); await pf.waitForTimeout(250); }
     let df = await dump(pf);
     check('Three taps log three bench sets with the suggested numbers', df.sets.filter((x) => x.exerciseId === 'ex-bench' && !x.warmup).length === 3);
     check('Then it offers the next exercise', /Next exercise[\s\S]*Incline dumbbell press/.test(await text(pf, '[data-testid=fab]')));

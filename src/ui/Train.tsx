@@ -14,6 +14,19 @@ export const LOAD_LABEL: Record<LoadType, string> = {
 const exOf = (c: ReturnType<typeof useApp>, id: string) => c.data.exercises.find((e) => e.id === id);
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, Math.floor(s % 60))).padStart(2, '0')}`;
 
+/** The next working set to do: first exercise that isn't skipped or marked done and still has a set to log. */
+export function nextPendingSet(c: ReturnType<typeof useApp>, s: Session) {
+  const logs = c.data.sets.filter((l) => l.sessionId === s.id && !l.warmup);
+  for (const se of s.exercises) {
+    if (se.skipped || se.done) continue;
+    const ex = exOf(c, se.exerciseId);
+    const sides: SetLog['side'][] = ex?.unilateral ? ['L', 'R'] : ['both'];
+    for (let i = 0; i < se.sets; i++) for (const side of sides)
+      if (!logs.some((l) => l.sessionExerciseId === se.id && l.index === i && l.side === side)) return { se, ex, index: i, side };
+  }
+  return null;
+}
+
 /* ---------------- Rest timer (global) ---------------- */
 export function RestBar() {
   const c = useApp();
@@ -26,12 +39,18 @@ export function RestBar() {
   if (left <= 0 && buzzed.current !== s.restEndsAt) { buzzed.current = s.restEndsAt; try { navigator.vibrate?.([200, 100, 200]); } catch { /* */ } }
   if (left < -20) return null;
   const pct = s.restTotal ? Math.max(0, Math.min(100, (left / s.restTotal) * 100)) : 0;
+  const nx = nextPendingSet(c, s);
+  const nextLabel = nx ? `Set ${nx.index + 1}${nx.side !== 'both' ? ' ' + nx.side : ''} · ${nx.ex?.name ?? ''}` : 'Nothing left — finish when ready';
   return (
     <div className={cx('restbar', left <= 0 && 'done')} role="timer" aria-live="polite" data-testid="rest-bar">
       <i style={{ width: `${pct}%` }} />
-      <span className="rest-t"><Icon name="timer" size={18} /> {left > 0 ? <b data-testid="rest-left">{mmss(Math.ceil(left))}</b> : <b>Rest done</b>}</span>
-      <Btn small onClick={() => saveSession(c, { ...s, restEndsAt: Math.max(Date.now(), s.restEndsAt!) + 30000, restTotal: s.restTotal + 30 })} testid="rest-add30">+30s</Btn>
-      <Btn small kind="ghost" onClick={() => saveSession(c, { ...s, restEndsAt: null })} testid="rest-skip">{left > 0 ? 'Skip' : 'Dismiss'}</Btn>
+      <span className="rest-t">
+        <small>{left > 0 ? 'Resting' : 'Rest over — go'}</small>
+        {left > 0 ? <b data-testid="rest-left">{mmss(Math.ceil(left))}</b> : <b>Ready</b>}
+        <small className="rest-next" data-testid="rest-next">Next: {nextLabel}</small>
+      </span>
+      {left > 0 && <Btn small onClick={() => saveSession(c, { ...s, restEndsAt: Math.max(Date.now(), s.restEndsAt!) + 30000, restTotal: s.restTotal + 30 })} testid="rest-add30">+30s</Btn>}
+      <Btn small kind="ghost" onClick={() => saveSession(c, { ...s, restEndsAt: null })} testid="rest-skip">{left > 0 ? 'End rest' : 'OK'}</Btn>
     </div>
   );
 }
@@ -119,7 +138,7 @@ function suggestFor(c: ReturnType<typeof useApp>, s: Session, se: SessionExercis
   return { weight, reps };
 }
 
-function ExerciseBlock({ s, se, idx, open, setOpen }: { s: Session; se: SessionExercise; idx: number; open: boolean; setOpen: (b: boolean) => void }) {
+function ExerciseBlock({ s, se, idx, open, setOpen, onDone }: { s: Session; se: SessionExercise; idx: number; open: boolean; setOpen: (b: boolean) => void; onDone: () => void }) {
   const c = useApp();
   const ex = exOf(c, se.exerciseId);
   const [how, setHow] = useState(false);
@@ -152,11 +171,15 @@ function ExerciseBlock({ s, se, idx, open, setOpen }: { s: Session; se: SessionE
     return pse && pse.equipment !== curEq ? pse.equipment || 'none noted' : null;
   })();
   return (
-    <section className={cx('exblock', open && 'open', se.skipped && 'skipped', complete && 'complete')} data-testid={`ex-${ex.id}`}>
-      <button type="button" className="exhead" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="exname"><b>{ex.name}</b><small>{se.sets}×{se.repMin}–{se.repMax}{se.refNote && !prev.length ? ` · start ${se.refNote}` : ''}{se.skipped ? ' · skipped' : ''}</small></span>
-        <span className={cx('excount', complete && 'ok')}>{complete ? <Icon name="check" size={18} /> : null}{doneCount}/{se.sets * sides.length}</span>
-      </button>
+    <section className={cx('exblock', open && 'open', se.skipped && 'skipped', (complete || se.done) && 'complete')} data-testid={`ex-${ex.id}`}>
+      <div className="exhead-row">
+        <button type="button" className="exhead" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <span className="exname"><b>{ex.name}</b><small>{se.sets}×{se.repMin}–{se.repMax}{se.refNote && !prev.length ? ` · start ${se.refNote}` : ''}{se.skipped ? ' · skipped' : se.done && !complete ? ' · done early' : ''}</small></span>
+          <span className={cx('excount', (complete || se.done) && 'ok')}>{doneCount}/{se.sets * sides.length}</span>
+        </button>
+        {!se.skipped && <button type="button" className={cx('exdone', (complete || se.done) && 'on')} aria-pressed={complete || se.done} aria-label={se.done ? `Reopen ${ex.name}` : `Done with ${ex.name}, go to next`}
+          data-testid="ex-done" onClick={() => { const nd = !se.done; mutate({ done: nd }); if (nd) onDone(); }}><Icon name="check" size={22} /></button>}
+      </div>
       {open && !se.skipped && (
         <div className="exbody">
           <p className="prev" data-testid="prev-sets"><span className="k">Previous</span> {prevText}</p>
@@ -341,16 +364,12 @@ function ActiveSession({ s }: { s: Session }) {
   useEffect(() => { const t = setInterval(() => setTick(Date.now()), 1000); return () => clearInterval(t); }, []);
   const logs = c.data.sets.filter((x) => x.sessionId === s.id);
   const working = logs.filter((x) => !x.warmup).length;
-  const currentId = s.exercises.find((se) => {
-    if (se.skipped) return false;
-    const ex = exOf(c, se.exerciseId); const sides = ex?.unilateral ? 2 : 1;
-    return logs.filter((l) => l.sessionExerciseId === se.id && !l.warmup && l.index < se.sets).length < se.sets * sides;
-  })?.id ?? null;
+  const currentId = nextPendingSet(c, s)?.se.id ?? null;
   // Keep the exercise you just finished open while resting or while it needs a decision; otherwise advance.
   const lastLog = [...logs].sort((a, b) => b.completedAt - a.completedAt)[0];
   const lastSe = lastLog ? s.exercises.find((x) => x.id === lastLog.sessionExerciseId) : undefined;
   let hold: string | null = null;
-  if (lastSe && lastSe.id !== currentId) {
+  if (lastSe && lastSe.id !== currentId && !lastSe.done) {
     const ex = exOf(c, lastSe.exerciseId);
     if (ex) {
       const { res } = progressionFor(c, lastSe, ex, logs.filter((l) => l.sessionExerciseId === lastSe.id), isFlagged(c, ex.id, s.date));
@@ -362,8 +381,8 @@ function ActiveSession({ s }: { s: Session }) {
   // Floating thumb-reach action: log the next set of the open exercise, then move on to the next exercise.
   const fab = (() => {
     if (s.type !== 'lift') return null;
-    const se = s.exercises.find((x) => x.id === shown && !x.skipped);
-    const exs = s.exercises.filter((x) => !x.skipped);
+    const se = s.exercises.find((x) => x.id === shown && !x.skipped && !x.done);
+    const exs = s.exercises.filter((x) => !x.skipped && !x.done);
     const nextEx = (from: string | null) => {
       const i = exs.findIndex((x) => x.id === from);
       return exs.slice(i + 1).find((x) => x.id === currentId) ?? exs.slice(i + 1)[0] ?? exs.find((x) => x.id === currentId) ?? null;
@@ -407,13 +426,13 @@ function ActiveSession({ s }: { s: Session }) {
       <div className="sess-head">
         <div><button type="button" className="datechip" onClick={() => c.openModal({ title: 'Session date', body: () => <SessionDateSheet id={s.id} /> })} data-testid="session-date">
           {fmtDate(s.date, { weekday: true })}{s.date !== c.today ? ' · change' : ''} <Icon name="cal" size={14} /></button>
-          <span className="k"> · {mmss((tick - s.startedAt) / 1000)} elapsed</span><h2>{s.title}</h2>
+<h2>{s.title}</h2>
           {s.date !== c.today && <p className="warn small" data-testid="date-warn">Logging to {fmtDate(s.date, { weekday: true })}, not today. <button type="button" className="linkbtn" onClick={() => moveSessionDate(c, s.id, c.today)} data-testid="move-to-today">Move to today</button></p>}
-          {s.type === 'lift' && <span className="k" data-testid="working-count">{working} working sets</span>}</div>
+          <span className="k" data-testid="working-count">{s.type === 'lift' ? `${working} working sets · ` : ''}workout time {mmss((tick - s.startedAt) / 1000)}</span></div>
         <Btn kind="primary" onClick={finish} testid="finish">Finish</Btn>
       </div>
       {s.type === 'run' ? <RunLog s={s} /> : s.exercises.map((se, i) => (
-        <ExerciseBlock key={se.id} s={s} se={se} idx={i} open={shown === se.id} setOpen={(b) => setOpenId(b ? se.id : '__none')} />
+        <ExerciseBlock key={se.id} s={s} se={se} idx={i} open={shown === se.id} setOpen={(b) => setOpenId(b ? se.id : '__none')} onDone={() => { setOpenId(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
       ))}
       {s.type === 'lift' && <Btn block onClick={addEx} testid="add-exercise"><Icon name="plus" /> Add exercise</Btn>}
       <Btn block kind="ghost" onClick={discard}>Discard session</Btn>
