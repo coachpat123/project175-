@@ -558,6 +558,113 @@ try {
     await cg.close();
   }
 
+  /* ---------- 8h. Nutrition plan: planner, one-tap meals, recipes, grocery, inventory, analytics ---------- */
+  {
+    const { ctx: cn, page: pn } = await newPage();
+    await openApp(pn);
+    await tab(pn, 'eat'); await pn.click('[data-testid=eat-seg] >> text=Plan');
+    await pn.click('[data-testid=plan-load]'); await pn.waitForTimeout(300);
+    let dn = await dump(pn);
+    const ws = MONDAY;
+    const wk = dn.plan.filter((p) => p.date >= ws && p.date <= addDays(ws, 6));
+    check('Loading the 175 plan schedules 6 meals a day for the week', wk.length === 42, `${wk.length}`);
+    check('Planner rotates lemon/garlic chicken and taco/burger bowls', wk.find((p) => p.date === ws && p.slot === 'Lunch')?.recipeId === 'rc-p-lemon-chicken' && wk.find((p) => p.date === addDays(ws, 4) && p.slot === 'Dinner')?.recipeId === 'rc-p-burger-bowl');
+    const dayTot = await text(pn, `[data-testid=plan-day-${ws}] [data-testid=plan-day-total]`);
+    check('Each day shows its planned total', /\d,\d{3} kcal/.test(dayTot), dayTot);
+    await pn.screenshot({ path: `${SHOTS}/14-planner.png`, fullPage: true });
+    // swap a meal
+    await pn.click(`[data-testid=plan-day-${ws}] [data-testid=planned-Dinner] .rowbtn`); await pn.click('[data-testid=planned-swap]');
+    check('Swap suggests meals that fit the remaining calories', await pn.locator('[data-testid=swap-list] >> text=Fits your remaining calories').count() === 1);
+    await pn.click('[data-testid=swap-rc-p-burger-bowl]').catch(async () => { await pn.locator('[data-testid=swap-list] .rowbtn').first().click(); });
+    await pn.waitForTimeout(200);
+    dn = await dump(pn);
+    check('Swapping changes only that planned meal', dn.plan.find((p) => p.date === ws && p.slot === 'Dinner')?.recipeId !== 'rc-p-taco-beef' && dn.plan.find((p) => p.date === addDays(ws, 1) && p.slot === 'Dinner')?.recipeId === 'rc-p-taco-beef');
+    // copy previous week
+    await pn.click('[aria-label="Next week"]'); await pn.waitForTimeout(150);
+    const nextWs = addDays(ws, 7);
+    await pn.evaluate((d) => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => { const tx = r.result.transaction('plan', 'readwrite'); const st = tx.objectStore('plan'); const q = st.getAll(); q.onsuccess = () => { for (const x of q.result) if (x.date >= d) st.delete(x.id); }; tx.oncomplete = () => { r.result.close(); res(); }; }; }), nextWs);
+    await pn.reload(); await tab(pn, 'eat'); await pn.click('[data-testid=eat-seg] >> text=Plan'); await pn.click('[aria-label="Next week"]');
+    await pn.click('[data-testid=plan-copy]'); await pn.waitForTimeout(250);
+    dn = await dump(pn);
+    check('Copy last week fills next week', dn.plan.filter((p) => p.date >= nextWs && p.date <= addDays(nextWs, 6)).length === 42);
+    // prep: mark everything prepped for this week; prepping logs nothing
+    await pn.click('[data-testid=eat-seg] >> text=Prep');
+    await pn.click('[data-testid=prep-range] >> text=This week'); await pn.waitForTimeout(150);
+    const mealsBefore = (await dump(pn)).meals.length;
+    await pn.click('[data-testid=prep-all]'); await pn.waitForTimeout(300);
+    dn = await dump(pn);
+    const lemonInv = dn.inventory.filter((i) => i.recipeId === 'rc-p-lemon-chicken').reduce((s, i) => s + i.portions, 0);
+    check('Breakfast and shakes are made fresh, not batch-prepped', !dn.inventory.some((i) => i.recipeId === 'rc-bagel' || i.recipeId === 'rc-p-shake'));
+    check('Prepping fills inventory and never logs food', lemonInv === 3 && dn.meals.length === mealsBefore, `lemon ${lemonInv}`);
+    check('Dessert batch splits 3 fridge / 2 frozen', dn.inventory.filter((i) => /^rc-d-[1-6]$/.test(i.recipeId) && i.storage === 'fridge').reduce((s, i) => s + i.portions, 0) === 3
+      && dn.inventory.filter((i) => /^rc-d-[1-6]$/.test(i.recipeId) && i.storage === 'freezer').reduce((s, i) => s + i.portions, 0) === 2);
+    await pn.click('[data-testid=grocery-build]'); await pn.waitForTimeout(250);
+    const g = await text(pn, '[data-testid=grocery]');
+    check('Grocery list groups by aisle with combined quantities', /Produce/i.test(g) && /Meat & seafood/i.test(g) && /Jasmine rice, cooked — \d+(\.\d+)? cup/.test(g), g.slice(0, 300).replace(/\n/g, ' / '));
+    await pn.locator('[data-testid=have-it]').first().click(); await pn.waitForTimeout(100);
+    check('Items can be marked as already owned', (await dump(pn)).shopping.some((x) => x.owned));
+    await pn.screenshot({ path: `${SHOTS}/15-prep.png`, fullPage: true });
+    // one-tap completion on Today takes a portion from inventory
+    await tab(pn, 'today');
+    const todayPlanned = (await dump(pn)).plan.filter((p) => p.date === TODAY);
+    if (todayPlanned.length) {
+      const snackBefore = (await dump(pn)).inventory.filter((i) => i.recipeId === 'rc-p-snack').reduce((s, i) => s + i.portions, 0);
+      await pn.click('[data-testid=planned-Snack] [data-testid=plan-check]'); await pn.waitForTimeout(250);
+      dn = await dump(pn);
+      const snackAfter = dn.inventory.filter((i) => i.recipeId === 'rc-p-snack').reduce((s, i) => s + i.portions, 0);
+      check('One tap logs a planned meal and subtracts a prepped portion', dn.meals.some((m) => m.recipeId === 'rc-p-snack' && m.date === TODAY) && snackAfter === snackBefore - 1, `${snackBefore}→${snackAfter}`);
+      await pn.click('[data-testid=planned-Snack] [data-testid=plan-check]'); await pn.waitForTimeout(250);
+      dn = await dump(pn);
+      check('Un-ticking removes the log and puts the portion back', !dn.meals.some((m) => m.recipeId === 'rc-p-snack' && m.date === TODAY) && dn.inventory.filter((i) => i.recipeId === 'rc-p-snack').reduce((s, i) => s + i.portions, 0) === snackBefore);
+      await pn.locator('[data-testid=today-meals]').screenshot({ path: `${SHOTS}/16-today-meals.png` });
+    }
+    // recipe library: categories, detail, serving calculator, ingredient-driven nutrition
+    await tab(pn, 'eat'); await pn.click('[data-testid=eat-seg] >> text=Recipes'); await pn.click('[data-testid=cat-dessert]');
+    check('Dessert category lists the six doughs and weekend desserts', await pn.locator('[data-testid^=recipe-rc-d-]').count() === 8);
+    await pn.click('[data-testid=recipe-rc-d-1]');
+    const ingBefore = await text(pn, '[data-testid=recipe-ings]');
+    await pn.click('[aria-label="More servings"]');
+    check('Serving calculator scales ingredients (5 → 6 servings)', (await text(pn, '[data-testid=make-servings]')) === '6' && /6 scoop/.test(await text(pn, '[data-testid=recipe-ings]')) && /5 scoop/.test(ingBefore));
+    await pn.screenshot({ path: `${SHOTS}/17-recipe.png`, fullPage: true });
+    await pn.click('[data-testid=detail-edit]');
+    const k0 = await text(pn, '[data-testid=rc-auto]');
+    await pn.fill('[data-testid=rc-yield]', '4'); await pn.waitForTimeout(100);
+    const k1 = await text(pn, '[data-testid=rc-auto]');
+    check('Nutrition recalculates when the recipe changes', k0 !== k1, `${k0.split('\n')[0]} → ${k1.split('\n')[0]}`);
+    await pn.click('[data-testid=sheet-close]');
+    // analytics
+    await tab(pn, 'today'); await pn.click('[data-testid=fav-rc-p-shake]').catch(() => {});
+    await tab(pn, 'progress');
+    check('Progress shows nutrition analytics', await pn.locator('[data-testid=nutrition-analytics]').count() === 1 && /\d/.test(await text(pn, '[data-testid=na-kcal]')));
+    check('No horizontal scrolling across nutrition screens', await noHScroll(pn));
+    check('No runtime errors in nutrition flows', pn.errors.length === 0, pn.errors.slice(0, 2).join(' | '));
+    await cn.close();
+  }
+
+  /* ---------- 8i. Upgrade keeps existing data and adds the plan ---------- */
+  {
+    const { ctx: cu, page: pu } = await newPage();
+    await openApp(pu);
+    await tab(pu, 'eat'); await pu.locator('[data-testid^=fav-]').first().click(); await pu.waitForTimeout(200);
+    await pu.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => {
+      const db = r.result; const tx = db.transaction(['meta', 'recipes', 'recipeVersions', 'plan', 'profile'], 'readwrite');
+      tx.objectStore('meta').delete('planPack1');
+      tx.objectStore('plan').clear();
+      for (const st of ['recipes', 'recipeVersions']) { const q = tx.objectStore(st).getAll(); q.onsuccess = () => { for (const x of q.result) if (/^r[cv]-(p|d)-/.test(x.id) || /^rc-(p|d)-/.test(x.recipeId ?? '')) tx.objectStore(st).delete(x.id); }; }
+      const pq = tx.objectStore('profile').getAll(); pq.onsuccess = () => { const p = pq.result[0]; p.name = 'Patrick'; delete p.mealTemplate; tx.objectStore('profile').put(p); };
+      tx.oncomplete = () => { db.close(); res(); }; }; }));
+    const before = await dump(pu);
+    await pu.reload(); await pu.waitForSelector('[data-testid^=page-]'); await tab(pu, 'today'); await pu.waitForSelector('[data-testid=page-today]');
+    const after = await dump(pu);
+    check('Upgrade keeps every existing meal, workout, goal and food', after.meals.length === before.meals.length && after.sessions.length === before.sessions.length && after.sets.length === before.sets.length && after.goals.length === before.goals.length && after.foods.length === before.foods.length,
+      `meals ${before.meals.length}→${after.meals.length}`);
+    check('Upgrade adds the plan recipes without duplicating existing ones', after.recipes.filter((r) => r.id === 'rc-p-lemon-chicken').length === 1 && new Set(after.recipes.map((r) => r.name.toLowerCase())).size === after.recipes.length);
+    check('Upgrade turns on the meal plan for this week', after.plan.filter((p) => p.date >= MONDAY && p.date <= addDays(MONDAY, 6)).length === 42 && !!after.profile[0].mealTemplate);
+    check('Planned meals show on Today without being logged', await pu.locator('[data-testid=today-meals]').count() === 1 && after.meals.length === before.meals.length);
+    check('No runtime errors after upgrade', pu.errors.length === 0, pu.errors.slice(0, 2).join(' | '));
+    await cu.close();
+  }
+
   /* ---------- 9. Tabs, layout, dead buttons ---------- */
   {
     const { ctx: c7, page: p7 } = await newPage();
@@ -580,11 +687,7 @@ try {
     await tab(p7, 'plan');
     for (const id of ['profile', 'goals', 'workouts', 'recipes', 'supps', 'settings', 'reminders', 'data']) { await p7.click(`[data-testid=plan-${id}] .acc-h`); await p7.waitForTimeout(80); if (!(await noHScroll(p7))) { widthsOk = false; console.log('  hscroll in plan', id); } }
     await tab(p7, 'eat');
-    for (const s of ['Recipes', 'Meal prep', 'Travel', 'Log']) { await p7.click(`[data-testid=eat-seg] >> text=${s}`); await p7.waitForTimeout(80); if (!(await noHScroll(p7))) console.log('  hscroll eat', s); }
-    await p7.click('[data-testid=eat-seg] >> text=Meal prep');
-    await p7.fill('[data-testid=prep-rc-chicken-bowl]', '3'); await p7.fill('[data-testid=prep-rc-beef-bowl]', '3');
-    await p7.click('[data-testid=build-list]'); await p7.waitForTimeout(150);
-    check('Meal prep merges matching units (rice 9 cup)', /Cooked rice — 9 cup/.test(await text(p7, '[data-testid=shopping-list]')));
+    for (const s of ['Plan', 'Recipes', 'Prep', 'Travel', 'Log']) { await p7.click(`[data-testid=eat-seg] >> text=${s}`); await p7.waitForTimeout(120); if (!(await noHScroll(p7))) { widthsOk = false; console.log('  hscroll eat', s); } }
     await tab(p7, 'progress'); await p7.click('[data-testid=copy-weekly]');
     check('Weekly check-in preview shows before copying', /weekly check-in/.test(await text(p7, '[data-testid=copy-preview]')));
     await p7.click('[data-testid=sheet-close]');

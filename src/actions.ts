@@ -2,6 +2,7 @@ import type { Ctx, Op } from './store';
 import { uid } from './store';
 import type { CheckIn, ISODate, MealEntry, Session, SessionExercise, SetLog, ProgramVersion, Goal } from './lib/types';
 import { planFor, scaleRecipe, programOn } from './lib/calc';
+import { consumeInventory } from './lib/plan';
 import { localTime, addDays } from './lib/dates';
 
 export function emptyCheckin(date: ISODate): CheckIn {
@@ -20,16 +21,34 @@ export function nowTimeFor(c: Ctx, date: ISODate, fallback = '12:00'): string {
   return date === c.today || lateNight ? localTime(Date.now(), c.profile.timezone) : fallback;
 }
 
-export function logRecipe(c: Ctx, recipeId: string, amount: number, date: ISODate = c.activeDate) {
-  const r = c.data.recipes.find((x) => x.id === recipeId)!;
-  const v = c.data.recipeVersions.find((x) => x.id === r.currentVersionId)!;
+/** Log servings of a saved meal. Takes prepped portions from inventory (fridge first) and, if given, completes a planned meal. */
+export function logRecipe(c: Ctx, recipeId: string, amount: number, date: ISODate = c.activeDate, opts: { plannedId?: string; toast?: boolean } = {}) {
+  const d = c.latest();
+  const r = d.recipes.find((x) => x.id === recipeId)!;
+  const v = d.recipeVersions.find((x) => x.id === r.currentVersionId)!;
   const m = scaleRecipe(v, amount);
   const e: MealEntry = {
     id: uid('m-'), date, time: nowTimeFor(c, date, r.time), name: v.name, source: 'recipe', recipeId: r.id, recipeVersionId: v.id, foodId: null,
     amount, ...m, createdAt: Date.now(), updatedAt: Date.now(),
   };
+  const ops: Op[] = [{ store: 'meals', put: e }];
+  const used = consumeInventory(d.inventory, recipeId, amount);
+  for (const i of used) ops.push({ store: 'inventory', put: i });
+  const invUsed = used.map((i) => ({ id: i.id, n: +((d.inventory.find((x) => x.id === i.id)?.portions ?? 0) - i.portions).toFixed(3) }));
+  if (opts.plannedId) { const p = d.plan.find((x) => x.id === opts.plannedId); if (p) ops.push({ store: 'plan', put: { ...p, servings: amount, mealId: e.id, invUsed } }); }
   const label = amount === 1 ? v.name : `${+amount.toFixed(2)} × ${v.name}`;
-  return c.commit([{ store: 'meals', put: e }], { toast: `Logged ${label}`, undo: true });
+  const left = used.length ? ` · ${+(d.inventory.filter((i) => i.recipeId === recipeId).reduce((s, i) => s + i.portions, 0) - invUsed.reduce((s, u) => s + u.n, 0)).toFixed(2)} prepped left` : '';
+  return c.commit(ops, { toast: opts.toast === false ? undefined : `Logged ${label}${left}`, undo: true });
+}
+
+/** Undo a completed planned meal: delete its log entry and put any prepped portions back. */
+export function uncompletePlanned(c: Ctx, plannedId: string) {
+  const d = c.latest();
+  const p = d.plan.find((x) => x.id === plannedId); if (!p) return Promise.resolve(false);
+  const ops: Op[] = [{ store: 'plan', put: { ...p, mealId: null, invUsed: [] } }];
+  if (p.mealId) ops.push({ store: 'meals', del: p.mealId });
+  for (const u of p.invUsed ?? []) { const i = d.inventory.find((x) => x.id === u.id); if (i) ops.push({ store: 'inventory', put: { ...i, portions: +(i.portions + u.n).toFixed(3), updatedAt: Date.now() } }); }
+  return c.commit(ops, { toast: 'Marked not eaten', undo: true });
 }
 
 export function activeSession(c: Ctx, fresh = false): Session | null {

@@ -26,7 +26,7 @@ export type Validation =
 
 const DATE_FIELDS: Partial<Record<StoreName, string>> = {
   goals: 'effectiveDate', programs: 'effectiveFrom', overrides: 'id', sessions: 'date', sets: 'date', meals: 'date',
-  checkins: 'id', measurements: 'date', photos: 'date', symptoms: 'date',
+  checkins: 'id', measurements: 'date', photos: 'date', symptoms: 'date', plan: 'date', inventory: 'preparedDate',
 };
 
 export function validateBackup(raw: unknown): Validation {

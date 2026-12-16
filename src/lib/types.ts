@@ -33,6 +33,7 @@ export interface Profile {
   lastBackupAt: number | null;
   reminders: { backup: boolean; measure: boolean; prep: boolean; review: boolean };
   sex?: 'male' | 'female' | null;
+  mealTemplate?: MealTemplate | null;
   goalType?: 'gain' | 'lose' | 'maintain';
   updatedAt: number;
 }
@@ -166,9 +167,12 @@ export interface Symptom {
 
 export interface Ingredient { name: string; qty: number | null; unit: string; foodId?: string; grams?: number }
 
+export type RecipeCategory = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'shake' | 'dessert';
+
 export interface Recipe {
   id: string;
   name: string;
+  category?: RecipeCategory;
   favorite: boolean;
   time: string;
   currentVersionId: string;
@@ -185,6 +189,10 @@ export interface RecipeVersion {
   ingredients: Ingredient[];
   batchYield: number; // servings per batch
   portionGrams: number | null;
+  instructions?: string;
+  prepMin?: number;
+  /** Nutrition calculated from typical ingredient values (shown as an estimate). */
+  estimated?: boolean;
   kcal: number | null; // per serving
   protein: number | null;
   carbs: number | null;
@@ -278,8 +286,38 @@ export interface ShoppingItem {
   id: string;
   text: string;
   manual: boolean;
-  checked: boolean;
+  checked: boolean; // purchased
+  owned?: boolean; // already have it
+  aisle?: string;
   createdAt: number;
+}
+
+export interface MealSlot { slot: string; time: string; recipeId: string; servings: number }
+/** Weekly meal template. recipeId 'rotation:dessert' means this week's dessert from the six-week rotation. */
+export interface MealTemplate { start: ISODate; days: Record<string, MealSlot[]>; dessertRotation: string[] }
+
+export interface PlannedMeal {
+  id: string;
+  date: ISODate;
+  slot: string;
+  time: string;
+  recipeId: string;
+  servings: number;
+  mealId: string | null; // the logged entry once completed
+  invUsed?: { id: string; n: number }[]; // prepped portions taken when completed (restored if un-completed)
+  createdAt: number;
+}
+
+export interface InventoryItem {
+  id: string;
+  recipeId: string;
+  name: string;
+  portions: number; // remaining
+  total: number;
+  preparedDate: ISODate;
+  storage: 'fridge' | 'freezer';
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface ReviewDecision {
@@ -293,7 +331,7 @@ export interface ReviewDecision {
 export const STORES = [
   'meta', 'profile', 'goals', 'exercises', 'programs', 'overrides', 'sessions', 'sets', 'symptoms',
   'recipes', 'recipeVersions', 'foods', 'meals', 'checkins', 'supplements', 'measurements', 'photos',
-  'shopping', 'decisions',
+  'shopping', 'decisions', 'plan', 'inventory',
 ] as const;
 export type StoreName = typeof STORES[number];
 
@@ -317,12 +355,14 @@ export interface AppData {
   photos: Photo[];
   shopping: ShoppingItem[];
   decisions: ReviewDecision[];
+  plan: PlannedMeal[];
+  inventory: InventoryItem[];
 }
 
 export const emptyData = (): AppData => ({
   meta: [], profile: [], goals: [], exercises: [], programs: [], overrides: [], sessions: [], sets: [],
   symptoms: [], recipes: [], recipeVersions: [], foods: [], meals: [], checkins: [], supplements: [],
-  measurements: [], photos: [], shopping: [], decisions: [],
+  measurements: [], photos: [], shopping: [], decisions: [], plan: [], inventory: [],
 });
 
 export const keyOf = (store: StoreName): string => (store === 'meta' ? 'key' : 'id');

@@ -326,3 +326,22 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .macro-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: var(--bg2); border-radius: 12px; padding: 10px; text-align: center; }
 .macro-strip span { display: flex; flex-direction: column; } .macro-strip b { font-size: 1.125rem; } .macro-strip small { color: var(--tx3); font-size: .6875rem; text-transform: uppercase; letter-spacing: .04em; }
 .macro-strip.total { border: 1px solid var(--ac); }
+
+/* nutrition plan */
+.plan-row { gap: 6px; }
+.plan-row.eaten .rowbtn b { color: var(--tx2); text-decoration: line-through; text-decoration-color: var(--tx3); }
+.small-check { width: 48px; height: 44px; flex: none; }
+.plan-total { font-size: .8125rem; font-weight: 700; text-align: right; } .plan-total small { display: block; font-weight: 600; }
+.today-card { border-color: color-mix(in srgb, var(--ac) 50%, var(--line)); }
+.stepper { display: flex; align-items: center; gap: 12px; } .stepper b { font-size: 1.5rem; min-width: 48px; text-align: center; }
+.instructions { white-space: pre-wrap; color: var(--tx2); font-size: .9375rem; }
+.catchips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.catchips .chip { flex: none; }
+.chip.tiny { min-height: 36px; min-width: 52px; padding: 0 10px; font-size: .75rem; justify-content: center; }
+.notice.thaw { border-left-color: var(--warn); }
+.prep-item { flex-direction: column; align-items: stretch !important; padding: 8px 0; gap: 6px; }
+.kbars { display: flex; align-items: flex-end; gap: 4px; height: 120px; padding-top: 6px; }
+.kbar { flex: 1; height: 100%; position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.kbar i { width: 100%; background: var(--line); border-radius: 4px 4px 0 0; } .kbar i.ok { background: var(--ac); }
+.kbar em { position: absolute; left: -2px; right: -2px; height: 2px; background: var(--warn); opacity: .8; }
+.kbar small { font-size: .625rem; color: var(--tx3); margin-top: 2px; }

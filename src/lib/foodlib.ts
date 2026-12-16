@@ -10,10 +10,12 @@ export interface LibFood {
   units: FoodUnit[];
   /** Default portion for one-tap favorites: index into units + count. */
   portion: [unitIndex: number, count: number];
+  /** Grocery aisle; defaults from the group. */
+  aisle?: string;
 }
 
-const f = (id: string, name: string, group: LibFood['group'], kcal: number, protein: number, carbs: number, fat: number, units: FoodUnit[], portion: [number, number] = [0, 1]): LibFood =>
-  ({ id: `lib-${id}`, name, group, per100: { kcal, protein, carbs, fat }, units, portion });
+const f = (id: string, name: string, group: LibFood['group'], kcal: number, protein: number, carbs: number, fat: number, units: FoodUnit[], portion: [number, number] = [0, 1], aisle?: string): LibFood =>
+  ({ id: `lib-${id}`, name, group, per100: { kcal, protein, carbs, fat }, units, portion, aisle });
 const oz = (n: number): FoodUnit => ({ label: n === 1 ? 'oz' : `${n} oz`, grams: n * 28.35 });
 
 export const FOOD_LIBRARY: LibFood[] = [
@@ -62,7 +64,49 @@ export const FOOD_LIBRARY: LibFood[] = [
   f('butter', 'Butter', 'Fats & extras', 717, 0.9, 0.1, 81, [{ label: 'tbsp', grams: 14 }]),
   f('honey', 'Honey', 'Fats & extras', 304, 0.3, 82.4, 0, [{ label: 'tbsp', grams: 21 }]),
   f('hummus', 'Hummus', 'Fats & extras', 166, 7.9, 14.3, 9.6, [{ label: '2 tbsp', grams: 30 }]),
+
+  // Recipe ingredients (dairy-free friendly)
+  f('oat-milk', 'Oat milk, original', 'Dairy', 49, 1.2, 6.5, 2, [{ label: 'cup', grams: 240 }, { label: '¼ cup', grams: 60 }], [0, 1], 'Dairy-free & refrigerated'),
+  f('plant-protein-vanilla', 'Plant protein powder, vanilla', 'Protein', 394, 64, 15, 7.6, [{ label: 'scoop', grams: 33 }], [0, 1], 'Protein & supplements'),
+  f('plant-protein-choc', 'Plant protein powder, chocolate', 'Protein', 394, 62, 18, 8, [{ label: 'scoop', grams: 33 }], [0, 1], 'Protein & supplements'),
+  f('rice-jasmine', 'Jasmine rice, cooked', 'Carbs', 129, 2.7, 28, 0.3, [{ label: 'cup', grams: 158 }]),
+  f('mixed-veg', 'Mixed vegetables, steamed', 'Fruit & veg', 50, 2.6, 9.5, 0.3, [{ label: 'cup', grams: 150 }]),
+  f('trail-mix', 'Trail mix', 'Fats & extras', 462, 13.8, 44.9, 29.4, [oz(1)], [0, 1], 'Snacks'),
+  f('maple-syrup', 'Maple syrup', 'Fats & extras', 260, 0, 67, 0.1, [{ label: 'tbsp', grams: 20 }, { label: '¼ cup', grams: 80 }], [0, 1], 'Baking'),
+  f('almond-flour', 'Almond flour', 'Fats & extras', 571, 21, 21, 50, [{ label: '½ cup', grams: 56 }], [0, 1], 'Baking'),
+  f('choc-chips-df', 'Mini chocolate chips, dairy-free', 'Fats & extras', 500, 5, 62, 30, [{ label: 'tbsp', grams: 14 }, { label: '⅓ cup', grams: 57 }], [0, 1], 'Baking'),
+  f('cocoa', 'Cocoa powder', 'Fats & extras', 228, 19.6, 57.9, 13.7, [{ label: 'tbsp', grams: 5.4 }], [0, 1], 'Baking'),
+  f('cashew-butter', 'Cashew butter', 'Fats & extras', 587, 17.6, 27.6, 49.4, [{ label: 'tbsp', grams: 16 }, { label: '½ cup', grams: 128 }]),
+  f('sprinkles', 'Rainbow sprinkles, dairy-free', 'Fats & extras', 470, 0, 90, 12, [{ label: 'tbsp', grams: 13 }], [0, 1], 'Baking'),
+  f('cinnamon', 'Cinnamon', 'Fats & extras', 247, 4, 80.6, 1.2, [{ label: 'tsp', grams: 2.6 }], [0, 1], 'Spices'),
+  f('brown-sugar', 'Brown sugar', 'Fats & extras', 380, 0.1, 98, 0, [{ label: 'tbsp', grams: 12.5 }], [0, 1], 'Baking'),
+  f('sandwich-cookies-df', 'Chocolate sandwich cookies, dairy-free', 'Fats & extras', 480, 4, 70, 20, [{ label: 'cookie', grams: 11 }], [0, 1], 'Snacks'),
+  f('vanilla-extract', 'Vanilla extract', 'Fats & extras', 288, 0.1, 12.7, 0.1, [{ label: 'tsp', grams: 4.2 }], [0, 1], 'Baking'),
+  f('almond-extract', 'Almond extract', 'Fats & extras', 288, 0, 12.7, 0, [{ label: 'tsp', grams: 4.2 }], [0, 1], 'Baking'),
+  f('salt', 'Salt', 'Fats & extras', 0, 0, 0, 0, [{ label: 'tsp', grams: 6 }], [0, 1], 'Spices'),
+  f('lemon-juice', 'Lemon juice', 'Fruit & veg', 22, 0.4, 6.9, 0.2, [{ label: 'tbsp', grams: 15 }]),
+  f('garlic', 'Garlic', 'Fruit & veg', 149, 6.4, 33, 0.5, [{ label: 'clove', grams: 3 }]),
+  f('garlic-powder', 'Garlic powder', 'Fats & extras', 331, 16.6, 72.7, 0.7, [{ label: 'tsp', grams: 3.1 }], [0, 1], 'Spices'),
+  f('dried-herbs', 'Dried herbs / lemon pepper', 'Fats & extras', 280, 10, 60, 5, [{ label: 'tsp', grams: 1 }], [0, 1], 'Spices'),
+  f('taco-seasoning', 'Taco seasoning', 'Fats & extras', 325, 7, 60, 7, [{ label: 'tbsp', grams: 8 }], [0, 1], 'Spices'),
+  f('salsa', 'Salsa', 'Fats & extras', 36, 1.5, 7, 0.2, [{ label: '2 tbsp', grams: 32 }], [0, 1], 'Condiments'),
+  f('tomato', 'Tomato', 'Fruit & veg', 18, 0.9, 3.9, 0.2, [{ label: '½ cup diced', grams: 90 }, { label: 'medium', grams: 123 }]),
+  f('onion', 'Onion', 'Fruit & veg', 40, 1.1, 9.3, 0.1, [{ label: '¼ cup chopped', grams: 40 }]),
+  f('pickles', 'Pickles', 'Fats & extras', 12, 0.3, 2.3, 0.2, [{ label: '¼ cup', grams: 35 }], [0, 1], 'Condiments'),
+  f('mustard', 'Mustard', 'Fats & extras', 60, 3.7, 5.8, 3.3, [{ label: 'tsp', grams: 5 }], [0, 1], 'Condiments'),
+  f('ketchup', 'Ketchup', 'Fats & extras', 101, 1, 27, 0.1, [{ label: 'tbsp', grams: 17 }], [0, 1], 'Condiments'),
 ];
+
+const AISLE_BY_GROUP: Record<LibFood['group'], string> = {
+  Protein: 'Meat & seafood', Carbs: 'Grains, bread & pasta', 'Fruit & veg': 'Produce', Dairy: 'Dairy & alternatives', 'Fats & extras': 'Pantry',
+};
+const AISLE_OVERRIDE: Record<string, string> = {
+  'lib-whey': 'Protein & supplements', 'lib-protein-bar': 'Protein & supplements', 'lib-egg': 'Eggs', 'lib-egg-white': 'Eggs', 'lib-tofu': 'Dairy-free & refrigerated',
+  'lib-potato': 'Produce', 'lib-sweet-potato': 'Produce', 'lib-orange-juice': 'Dairy-free & refrigerated', 'lib-almonds': 'Snacks', 'lib-hummus': 'Dairy-free & refrigerated',
+  'lib-black-beans': 'Pantry', 'lib-oats': 'Grains, bread & pasta', 'lib-deli-turkey': 'Deli', 'lib-tuna-can': 'Pantry',
+};
+export const AISLE_ORDER = ['Produce', 'Meat & seafood', 'Deli', 'Eggs', 'Dairy & alternatives', 'Dairy-free & refrigerated', 'Grains, bread & pasta', 'Pantry', 'Condiments', 'Baking', 'Spices', 'Snacks', 'Protein & supplements', 'Other'];
+export const aisleOf = (f: LibFood) => f.aisle ?? AISLE_OVERRIDE[f.id] ?? AISLE_BY_GROUP[f.group];
 
 export const libFood = (id: string) => FOOD_LIBRARY.find((x) => x.id === id);
 

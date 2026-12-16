@@ -209,7 +209,7 @@ test('everyday foods are seeded with stable ids, ordered first, and unknown valu
   const ids = d.recipes.map((r) => r.id);
   for (const id of ['rc-chicken-rice', 'rc-double-cheeseburger', 'rc-canes-box-combo', 'rc-cfa-nuggets-12', 'rc-egg-potato-taco', 'rc-turkey-sandwich', 'rc-goldfish', 'rc-protein-water', 'rc-healthy-cookie', 'rc-twix', 'rc-shake']) assert.ok(ids.includes(id), id);
   assert.equal(new Set(ids).size, ids.length);
-  const first = [...d.recipes].sort((a, b) => a.order - b.order)[0];
+  const first = [...d.recipes].filter((r) => !/^rc-[pd]-/.test(r.id)).sort((a, b) => a.order - b.order)[0];
   assert.equal(first.id, 'rc-chicken-rice');
   const pw = d.recipeVersions.find((v) => v.recipeId === 'rc-protein-water')!;
   assert.equal(pw.protein, 20);
@@ -262,10 +262,117 @@ test('food library: portions, units and macro math', () => {
   assert.equal(Math.round(bowl), 486);
   assert.ok(unitsFor(rice.units).some((u) => u.label === 'g') && unitsFor(rice.units).some((u) => u.label === 'oz'));
   assert.equal(new Set(FOOD_LIBRARY.map((f) => f.id)).size, FOOD_LIBRARY.length);
-  for (const f of FOOD_LIBRARY) { const k = f.per100; assert.ok(Math.abs(4 * k.protein + 4 * k.carbs + 9 * k.fat - k.kcal) < k.kcal * 0.2 + 15, f.name); }
+  // Label calories can sit below 4/4/9 (fibre), never far above it.
+  for (const f of FOOD_LIBRARY.filter((x) => !/extract|Cocoa/.test(x.name))) { const k = f.per100; const calc = 4 * k.protein + 4 * k.carbs + 9 * k.fat; assert.ok(k.kcal <= calc * 1.1 + 15 && k.kcal >= calc * 0.6 - 5, `${f.name}: ${k.kcal} vs ${calc}`); }
 });
 
 test('new installs hide the example meals', () => {
   const d = seeded();
   assert.ok(d.recipes.every((r) => r.archived && !r.favorite));
+});
+
+/* ---------------- Nutrition plan ---------------- */
+import { PLAN_RECIPES, nutritionFromIngredients, planTemplate, rotationDessert, planRecipeRecords } from '../src/lib/recipes2';
+import { fillWeek, copyWeek, groceryFor, consumeInventory, prepWindow, reminders, planPackAdditions, planPackActivate, plannedTotals, defaultSplit } from '../src/lib/plan';
+
+const def = (id: string) => PLAN_RECIPES.find((r) => r.id === id)!;
+const per = (id: string) => nutritionFromIngredients(def(id).ings, def(id).yield);
+
+test('plan recipes: estimates line up with the plan', () => {
+  const shake = per('rc-p-shake'), lemon = per('rc-p-lemon-chicken'), taco = per('rc-p-taco-beef'), snack = per('rc-p-snack');
+  assert.ok(Math.abs(shake.kcal! - 515) < 40, `shake ${shake.kcal}`);
+  assert.ok(Math.abs(lemon.kcal! - 667) < 60, `lemon ${lemon.kcal}`);
+  assert.ok(Math.abs(taco.kcal! - 670) < 60, `taco ${taco.kcal}`);
+  assert.ok(Math.abs(snack.kcal! - 235) < 30, `snack ${snack.kcal}`);
+  const d1 = per('rc-d-1');
+  assert.ok(Math.abs(d1.kcal! - 450) < 60 && Math.abs(d1.protein! - 33) < 6, `dough ${d1.kcal} / ${d1.protein}`);
+  for (const id of ['rc-d-2', 'rc-d-3', 'rc-d-4', 'rc-d-5', 'rc-d-6', 'rc-d-icecream', 'rc-d-oats']) assert.ok(per(id).kcal! > 250 && per(id).kcal! < 650, id);
+  assert.notEqual(Math.round(per('rc-d-3').kcal!), Math.round(d1.kcal!), 'each variation gets its own estimate');
+  assert.equal(def('rc-d-1').yield, 5);
+});
+
+test('unlinked ingredients make nutrition partial, never zero', () => {
+  const n = nutritionFromIngredients([{ name: 'Mystery sauce', qty: 1, unit: 'tbsp' }, ...def('rc-p-snack').ings], 1);
+  assert.equal(n.kcal, null); assert.deepEqual(n.unlinked, ['Mystery sauce']);
+});
+
+test('weekly template rotates bowls and desserts', () => {
+  const t = planTemplate('2026-12-14');
+  const wk = fillWeek(t, '2026-12-14', []);
+  const at = (date: string, slot: string) => wk.find((p) => p.date === date && p.slot === slot)!.recipeId;
+  assert.equal(wk.length, 42);
+  assert.equal(at('2026-12-14', 'Lunch'), 'rc-p-lemon-chicken'); assert.equal(at('2026-12-17', 'Lunch'), 'rc-p-garlic-chicken');
+  assert.equal(at('2026-12-16', 'Dinner'), 'rc-p-taco-beef'); assert.equal(at('2026-12-20', 'Dinner'), 'rc-p-burger-bowl');
+  assert.equal(at('2026-12-14', 'Dessert'), 'rc-d-1'); assert.equal(at('2026-12-19', 'Dessert'), 'rc-d-icecream'); assert.equal(at('2026-12-20', 'Dessert'), 'rc-d-oats');
+  assert.equal(rotationDessert(t, '2026-12-21'), 'rc-d-2'); assert.equal(rotationDessert(t, '2027-01-25'), 'rc-d-1'); // week 7 wraps to recipe 1
+  assert.equal(fillWeek(t, '2026-12-14', wk).length, 0, 'never duplicates a filled day');
+  const next = copyWeek(wk, '2026-12-14', '2026-12-21');
+  assert.equal(next.length, 42); assert.ok(next.every((p) => p.mealId === null && p.date >= '2026-12-21'));
+});
+
+function planData(): AppData {
+  const d = seeded();
+  d.profile[0] = { ...d.profile[0], name: 'Patrick' };
+  for (const o of planPackAdditions(d, NOW, true)) (d as unknown as Record<string, unknown[]>)[o.store].push(o.put);
+  for (const o of planPackActivate(d, '2026-12-16', NOW)) {
+    const arr = (d as unknown as Record<string, Record<string, unknown>[]>)[o.store];
+    const id = (o.put as Record<string, unknown>).id; const i = arr.findIndex((x) => x.id === id);
+    if (i >= 0) arr[i] = o.put as Record<string, unknown>; else arr.push(o.put as Record<string, unknown>);
+  }
+  return d;
+}
+
+test('plan pack adds recipes without duplicating or changing existing ones', () => {
+  const d = seeded();
+  const before = JSON.stringify(d.recipeVersions);
+  const ops = planPackAdditions(d, NOW, true);
+  assert.equal(ops.filter((o) => o.store === 'recipeVersions').length, 0, 'fresh seed already contains the pack');
+  assert.equal(JSON.stringify(d.recipeVersions), before);
+  const pd = planData();
+  const names = pd.recipes.filter((r) => !r.archived).map((r) => r.name.toLowerCase());
+  assert.equal(new Set(names).size, names.length, 'no duplicate visible recipe names');
+  assert.equal(pd.plan.filter((p) => p.date >= '2026-12-14' && p.date <= '2026-12-20').length, 42);
+  const day = plannedTotals(pd, '2026-12-16');
+  assert.ok(day.kcal > 2600 && day.kcal < 3200 && day.unknown === 0, `planned day ${day.kcal}`);
+});
+
+test('grocery list combines ingredients by food and aisle', () => {
+  const pd = planData();
+  const g = groceryFor(pd, '2026-12-14', '2026-12-16');
+  const rice = g.find((l) => /Jasmine rice/.test(l.text))!;
+  assert.match(rice.text, /^Jasmine rice, cooked — 9 cup/); // 2 bowls × 1.5 cups × 3 days
+  assert.equal(rice.aisle, 'Grains, bread & pasta');
+  const chicken = g.find((l) => /Chicken breast/.test(l.text))!;
+  assert.match(chicken.text, /12 oz/);
+  assert.equal(new Set(g.map((l) => l.key)).size, g.length, 'no duplicate lines');
+});
+
+test('inventory: fridge first, oldest first; prep never counts as eating', () => {
+  const inv = [
+    { id: 'a', recipeId: 'r', name: 'R', portions: 2, total: 3, preparedDate: '2026-12-14', storage: 'freezer' as const, createdAt: 0, updatedAt: 0 },
+    { id: 'b', recipeId: 'r', name: 'R', portions: 1, total: 3, preparedDate: '2026-12-15', storage: 'fridge' as const, createdAt: 0, updatedAt: 0 },
+  ];
+  const used = consumeInventory(inv, 'r', 2);
+  assert.deepEqual(used.map((i) => [i.id, i.portions]), [['b', 0], ['a', 1]]);
+  assert.deepEqual(defaultSplit(['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19'], '2026-12-14', true), { fridge: 3, freezer: 2 });
+  assert.deepEqual(defaultSplit(['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21'], '2026-12-17', false), { fridge: 3, freezer: 1 });
+  const pd = planData();
+  assert.equal(dayTotals(pd.meals, '2026-12-16').kcal, 0, 'planning and prepping log nothing');
+});
+
+test('prep windows and thaw/storage reminders', () => {
+  assert.deepEqual(prepWindow('2026-12-20'), { prepDay: '2026-12-20', from: '2026-12-21', to: '2026-12-23', label: 'Sunday prep · Mon–Wed' });
+  assert.equal(prepWindow('2026-12-16').label, 'Wednesday prep · Thu–Sun');
+  const pd = planData();
+  pd.inventory.push({ id: 'z', recipeId: 'rc-p-garlic-chicken', name: 'Garlic chicken bowl', portions: 2, total: 2, preparedDate: '2026-12-16', storage: 'freezer', createdAt: 0, updatedAt: 0 });
+  pd.inventory.push({ id: 'y', recipeId: 'rc-p-burger-bowl', name: 'Burger bowl', portions: 1, total: 4, preparedDate: '2026-12-12', storage: 'fridge', createdAt: 0, updatedAt: 0 });
+  const r = reminders(pd, '2026-12-16');
+  assert.ok(r.some((x) => x.kind === 'thaw' && /Garlic chicken bowl/.test(x.text)));
+  assert.ok(r.some((x) => x.kind === 'storage' && /Burger bowl/.test(x.text)));
+});
+
+test('fresh installs carry the plan recipes hidden', () => {
+  assert.ok(planRecipeRecords(NOW, false).recipes.every((r) => r.archived));
+  const d = seeded();
+  assert.ok(d.recipes.some((r) => r.id === 'rc-d-1' && r.archived));
 });

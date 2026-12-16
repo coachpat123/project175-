@@ -7,8 +7,8 @@ import { fmtDate } from '../lib/dates';
 import type { Food, MealEntry, Recipe, RecipeVersion, Ingredient } from '../lib/types';
 
 type N = number | null;
-interface AnyFood { key: string; name: string; group: string; per: { kcal: N; protein: N; carbs: N; fat: N }; units: FoodUnit[]; byWeight: boolean }
-interface Item { food: AnyFood; count: number; unit: FoodUnit; grams: number }
+export interface AnyFood { key: string; name: string; group: string; per: { kcal: N; protein: N; carbs: N; fat: N }; units: FoodUnit[]; byWeight: boolean }
+export interface Item { food: AnyFood; count: number; unit: FoodUnit; grams: number }
 
 /** Library foods plus the user's own saved foods, in one shape. Per-serving user foods use 1 serving = 100 "units". */
 export function allFoods(foods: Food[]): AnyFood[] {
@@ -30,7 +30,7 @@ function totals(items: Item[]) {
 }
 const itemName = (it: Item) => `${it.food.name.replace(/, (cooked|dry|baked).*$/, '')} · ${amountLabel(it.count, it.unit)}`;
 
-function Search({ onPick, recent }: { onPick: (f: AnyFood) => void; recent: AnyFood[] }) {
+export function Search({ onPick, recent }: { onPick: (f: AnyFood) => void; recent: AnyFood[] }) {
   const c = useApp();
   const [q, setQ] = useState('');
   const all = allFoods(c.data.foods);
@@ -59,7 +59,7 @@ function Search({ onPick, recent }: { onPick: (f: AnyFood) => void; recent: AnyF
   );
 }
 
-function Amount({ food, onDone, cta }: { food: AnyFood; onDone: (it: Item) => void; cta: string }) {
+export function Amount({ food, onDone, cta }: { food: AnyFood; onDone: (it: Item) => void; cta: string }) {
   const lib = FOOD_LIBRARY.find((l) => l.id === food.key);
   const start = lib ? defaultPortion(lib) : { unit: food.units[0], count: 1, grams: food.units[0].grams };
   const [unitLabel, setUnitLabel] = useState(start.unit.label);

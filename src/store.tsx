@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useCal
 import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from './lib/db';
 import { getSession, syncNow, queueRestore, resumeTracking, type Session } from './lib/sync';
 import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises } from './lib/seed';
+import { planPackAdditions, planPackActivate, CATEGORY_BY_ID } from './lib/plan';
+import type { Recipe } from './lib/types';
 import { keyOf, type AppData, type StoreName, type Profile, type Goal, type ISODate } from './lib/types';
 import { localDate, lateNightChoice } from './lib/dates';
 import { goalOn } from './lib/calc';
@@ -80,16 +82,29 @@ export async function bootData(): Promise<AppData> {
     const now = Date.now();
     const s = seedData(localDate(now), now);
     const ops: Op[] = [];
-    for (const [store, recs] of Object.entries(s)) for (const r of recs as unknown[]) ops.push({ store: store as StoreName, put: r });
+    for (const [store, recs] of Object.entries(s)) for (const r of recs as unknown[]) ops.push({ store: store as StoreName, put: store === 'recipes' && !(r as Recipe).category && CATEGORY_BY_ID[(r as Recipe).id] ? { ...(r as Recipe), category: CATEGORY_BY_ID[(r as Recipe).id] } : r });
     ops.push({ store: 'meta', put: { key: 'seeded', value: now } });
     ops.push({ store: 'meta', put: { key: 'schemaVersion', value: SCHEMA_VERSION } });
     for (const [key] of FOOD_BATCHES) ops.push({ store: 'meta', put: { key, value: now } });
     ops.push({ store: 'meta', put: { key: 'onboarding', value: 'pending' } });
+    ops.push({ store: 'meta', put: { key: 'planPack1', value: now } });
     await write(ops);
     data = await loadAll();
   } else if (!data.meta.some((m) => m.key === 'onboarding')) {
     // Devices set up before onboarding existed are already configured.
     await write([{ store: 'meta', put: { key: 'onboarding', value: 'done' } }]);
+    data = await loadAll();
+  }
+  // Nutrition plan pack: add its recipes once (never overwriting). On Patrick's own device, switch the plan on.
+  if (!data.meta.some((m) => m.key === 'planPack1')) {
+    const now = Date.now();
+    const mine = data.profile[0]?.name === 'Patrick';
+    let ops: Op[] = planPackAdditions(data, now, mine) as Op[];
+    await write(ops);
+    data = await loadAll();
+    ops = mine ? planPackActivate(data, localDate(now, data.profile[0]?.timezone), now) as Op[] : [];
+    ops.push({ store: 'meta', put: { key: 'planPack1', value: now } });
+    await write(ops);
     data = await loadAll();
   }
   // Add any library exercises this device doesn't have yet (never touches existing ones).

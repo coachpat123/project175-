@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useApp, uid, type Op } from '../store';
-import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, copyText, cx, Toggle } from './kit';
+import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, Toggle } from './kit';
 import { DateBar, NutritionCard, QuickFavorites } from './Today';
 import { AddFoodButtons } from './FoodFlow';
+import { TodayMealsCard, PlanView, RecipeLibrary, PrepCenter } from './Nutrition';
 import { fmtDate, fmtClock, addDays } from '../lib/dates';
-import { scaleRecipe, shoppingList, MACROS, type Macro } from '../lib/calc';
+import { scaleRecipe, MACROS, type Macro } from '../lib/calc';
 import { logRecipe, nowTimeFor } from '../actions';
 import type { MealEntry, Recipe, RecipeVersion, Food, Ingredient } from '../lib/types';
 
@@ -204,6 +205,7 @@ function LogView() {
   return (
     <>
       <NutritionCard />
+      <TodayMealsCard />
       <AddFoodButtons />
       <p className="sect">Your meals · tap to log one serving</p>
       <QuickFavorites />
@@ -288,7 +290,6 @@ function FoodEditor({ food }: { food?: Food }) {
 }
 
 /* ---------- Recipes ---------- */
-const ingToText = (ings: Ingredient[]) => ings.map((i) => [i.qty == null ? '' : str(i.qty), i.unit, i.name].filter(Boolean).join(' ')).join('\n');
 const UNITS = ['tbsp', 'tsp', 'cup', 'cups', 'oz', 'fl oz', 'g', 'kg', 'lb', 'ml', 'scoop', 'scoops', 'slice', 'slices', 'can'];
 export function parseIngredients(text: string): Ingredient[] {
   return text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
@@ -300,125 +301,6 @@ export function parseIngredients(text: string): Ingredient[] {
     for (const u of [...UNITS].sort((a, b) => b.length - a.length)) if (rest.toLowerCase().startsWith(u + ' ')) { unit = u; rest = rest.slice(u.length + 1); break; }
     return { name: rest.trim(), qty, unit };
   });
-}
-
-function RecipeEditor({ recipe }: { recipe?: Recipe }) {
-  const c = useApp();
-  const v = recipe ? c.data.recipeVersions.find((x) => x.id === recipe.currentVersionId) : undefined;
-  const [name, setName] = useState(v?.name ?? '');
-  const [time, setTime] = useState(recipe?.time ?? '12:00');
-  const [fav, setFav] = useState(recipe?.favorite ?? true);
-  const [ings, setIngs] = useState(v ? ingToText(v.ingredients) : '');
-  const [yieldS, setYield] = useState(str(v?.batchYield ?? 1));
-  const [portion, setPortion] = useState(str(v?.portionGrams ?? null));
-  const [mode, setMode] = useState<'serving' | 'batch'>('serving');
-  const [f, setF] = useState<MacroForm>(v ? { kcal: str(v.kcal), protein: str(v.protein), carbs: str(v.carbs), fat: str(v.fat) } : blankForm());
-  const y = parseNum(yieldS) ?? 1;
-  const save = async () => {
-    if (!name.trim() || badForm(f) || y <= 0) return;
-    const n = formNums(f);
-    const per = (x: number | null) => (x == null ? null : mode === 'batch' ? x / y : x);
-    const rid = recipe?.id ?? uid('rc-');
-    const nv: RecipeVersion = { id: uid('rv-'), recipeId: rid, version: (v?.version ?? 0) + 1, name: name.trim(), ingredients: parseIngredients(ings),
-      batchYield: y, portionGrams: parseNum(portion), kcal: per(n.kcal), protein: per(n.protein), carbs: per(n.carbs), fat: per(n.fat), createdAt: Date.now() };
-    const r: Recipe = { id: rid, name: nv.name, favorite: fav, time, currentVersionId: nv.id, archived: false, order: recipe?.order ?? c.data.recipes.length, createdAt: recipe?.createdAt ?? Date.now() };
-    if (await c.commit([{ store: 'recipeVersions', put: nv }, { store: 'recipes', put: r }], { toast: recipe ? `Saved ${r.name} (v${nv.version}) — past logs unchanged` : `Created ${r.name}` })) c.closeModal();
-  };
-  return (
-    <div className="sheet-form">
-      <Field label="Name"><input className="inp" aria-label="Recipe name" value={name} onChange={(e: { target: HTMLInputElement }) => setName(e.target.value)} data-testid="rc-name" /></Field>
-      <div className="grid2">
-        <Field label="Usual time"><input className="inp" type="time" aria-label="Usual time" value={time} onChange={(e: { target: HTMLInputElement }) => setTime(e.target.value)} /></Field>
-        <Field label="Batch yield (servings)"><input className="inp" inputMode="decimal" aria-label="Batch yield" value={yieldS} onChange={(e: { target: HTMLInputElement }) => setYield(e.target.value)} /></Field>
-        <Field label="Portion weight (g)"><input className="inp" inputMode="decimal" aria-label="Portion weight" placeholder="optional" value={portion} onChange={(e: { target: HTMLInputElement }) => setPortion(e.target.value)} /></Field>
-        <div className="field"><span className="field-l">Show in one-tap favorites</span><Toggle checked={fav} onChange={setFav} label="Favorite" /></div>
-      </div>
-      <Field label="Ingredients (one per line: qty unit name)" hint="e.g. 1.5 cup cooked rice — used for shopping lists"><textarea className="inp" rows={5} aria-label="Ingredients" value={ings} onChange={(e: { target: HTMLTextAreaElement }) => setIngs(e.target.value)} /></Field>
-      <Seg label="Nutrition entered" value={mode} onChange={setMode} options={[{ v: 'serving', l: 'Per serving' }, { v: 'batch', l: 'Whole batch' }]} />
-      <MacroInputs f={f} set={setF} />
-      <p className="muted small">Approximate values are fine. Unknown macros stay blank; the app never fills them in for you.</p>
-      <div className="row2">
-        {recipe && <Btn kind="danger" onClick={async () => { if (await c.commit([{ store: 'recipes', put: { ...recipe, archived: true } }], { toast: `Archived ${recipe.name}`, undo: true })) c.closeModal(); }}>Archive</Btn>}
-        <Btn kind="primary" block onClick={save} disabled={!name.trim() || badForm(f)} testid="rc-save">Save</Btn>
-      </div>
-    </div>
-  );
-}
-
-function RecipesView() {
-  const c = useApp();
-  const list = c.data.recipes.filter((r) => !r.archived).sort((a, b) => a.order - b.order);
-  const archived = c.data.recipes.filter((r) => r.archived);
-  const move = (r: Recipe, d: number) => {
-    const i = list.indexOf(r); const o = list[i + d]; if (!o) return;
-    c.commit([{ store: 'recipes', put: { ...r, order: o.order } }, { store: 'recipes', put: { ...o, order: r.order } }]);
-  };
-  return (
-    <>
-      <Btn kind="primary" block onClick={() => c.openModal({ title: 'New recipe', body: () => <RecipeEditor /> })} testid="new-recipe"><Icon name="plus" /> New recipe</Btn>
-      <Card>
-        <ul className="list">{list.map((r) => {
-          const v = c.data.recipeVersions.find((x) => x.id === r.currentVersionId);
-          return (
-            <li key={r.id} className="row-actions">
-              <button type="button" className="rowbtn" onClick={() => c.openModal({ title: 'Edit recipe', body: () => <RecipeEditor recipe={r} /> })} data-testid={`edit-${r.id}`}>
-                <span><b>{r.name}{r.favorite ? ' ★' : ''}</b><small>{fmtClock(r.time)} · {v?.ingredients.length ?? 0} ingredients · v{v?.version}</small></span>
-                <span>{fmt(v?.kcal)} kcal{v?.protein == null ? ' · P ?' : ` · ${fmt(v.protein)}P`}</span>
-              </button>
-              <IconBtn icon="up" label={`Move ${r.name} up`} onClick={() => move(r, -1)} />
-            </li>
-          );
-        })}</ul>
-      </Card>
-      {archived.length > 0 && <Card title="Archived">
-        <ul className="list">{archived.map((r) => <li key={r.id} className="row-actions"><span className="grow">{r.name}</span><Btn small onClick={() => c.commit([{ store: 'recipes', put: { ...r, archived: false } }], { toast: 'Restored' })}>Restore</Btn></li>)}</ul>
-      </Card>}
-    </>
-  );
-}
-
-/* ---------- Meal prep ---------- */
-function PrepView() {
-  const c = useApp();
-  const recipes = c.data.recipes.filter((r) => !r.archived).sort((a, b) => a.order - b.order);
-  const [portions, setPortions] = useState<Record<string, string>>({});
-  const [manual, setManual] = useState('');
-  const items = [...c.data.shopping].sort((a, b) => a.createdAt - b.createdAt);
-  const build = async () => {
-    const sel = recipes.map((r) => ({ r, p: parseNum(portions[r.id] ?? '') ?? 0 })).filter((x) => x.p > 0)
-      .map((x) => ({ ingredients: c.data.recipeVersions.find((v) => v.id === x.r.currentVersionId)!.ingredients, portions: x.p }));
-    const lines = shoppingList(sel);
-    const ops: Op[] = c.data.shopping.filter((s) => !s.manual).map((s) => ({ store: 'shopping' as const, del: s.id }));
-    lines.forEach((t, i) => ops.push({ store: 'shopping', put: { id: uid('sh-'), text: t, manual: false, checked: false, createdAt: Date.now() + i } }));
-    await c.commit(ops, { toast: `Shopping list: ${lines.length} items`, undo: true });
-  };
-  const text = items.map((s) => `${s.checked ? '[x]' : '[ ]'} ${s.text}`).join('\n');
-  return (
-    <>
-      <Card title="Portions this prep">
-        <p className="muted small">How many servings of each meal until the next prep (Sunday / Wednesday)?</p>
-        <ul className="list">{recipes.map((r) => (
-          <li key={r.id} className="row-actions"><span className="grow">{r.name}</span>
-            <input className="inp w5" inputMode="decimal" placeholder="0" aria-label={`${r.name} portions`} value={portions[r.id] ?? ''} data-testid={`prep-${r.id}`}
-              onChange={(e: { target: HTMLInputElement }) => setPortions({ ...portions, [r.id]: e.target.value })} /></li>))}</ul>
-        <Btn kind="primary" block onClick={build} testid="build-list">Build shopping list</Btn>
-      </Card>
-      <Card title="Shopping list" action={items.length ? <Btn small onClick={async () => c.toast({ text: (await copyText(text)) ? 'List copied' : 'Copy failed' })}><Icon name="copy" /> Copy</Btn> : null}>
-        {!items.length ? <Empty>No items yet. Choose portions above or add items manually.</Empty> : (
-          <ul className="list" data-testid="shopping-list">{items.map((s) => (
-            <li key={s.id} className="row-actions"><label className="checkrow grow">
-              <input type="checkbox" checked={s.checked} onChange={(e: { target: HTMLInputElement }) => c.commit([{ store: 'shopping', put: { ...s, checked: e.target.checked } }])} />
-              <span className={cx(s.checked && 'strike')}>{s.text}{s.manual ? ' ·' : ''}{s.manual && <small> manual</small>}</span></label>
-              <IconBtn icon="x" label={`Remove ${s.text}`} onClick={() => c.commit([{ store: 'shopping', del: s.id }], { toast: 'Removed', undo: true })} /></li>))}</ul>
-        )}
-        <form className="row2" onSubmit={(e: { preventDefault(): void }) => { e.preventDefault(); if (manual.trim()) { c.commit([{ store: 'shopping', put: { id: uid('sh-'), text: manual.trim(), manual: true, checked: false, createdAt: Date.now() } }]); setManual(''); } }}>
-          <input className="inp" placeholder="Add item" aria-label="Add shopping item" value={manual} onChange={(e: { target: HTMLInputElement }) => setManual(e.target.value)} />
-          <Btn type="submit">Add</Btn>
-        </form>
-        {items.length > 0 && <Btn kind="ghost" small onClick={() => { if (confirm(`Clear all ${items.length} items?`)) c.commit(items.map((s) => ({ store: 'shopping' as const, del: s.id })), { toast: 'List cleared', undo: true }); }}>Clear list</Btn>}
-      </Card>
-    </>
-  );
 }
 
 /* ---------- Travel ---------- */
@@ -440,16 +322,17 @@ function TravelView() {
 }
 
 export function Eat() {
-  const [seg, setSeg] = useState<'log' | 'recipes' | 'prep' | 'travel'>(() => {
-    const s = sessionStorage.getItem('eatTab') as 'prep' | 'recipes' | null; sessionStorage.removeItem('eatTab'); return s ?? 'log';
+  const [seg, setSeg] = useState<'log' | 'plan' | 'recipes' | 'prep' | 'travel'>(() => {
+    const s = sessionStorage.getItem('eatTab') as 'prep' | 'recipes' | 'plan' | null; sessionStorage.removeItem('eatTab'); return s ?? 'log';
   });
   return (
     <div className="page" data-testid="page-eat">
       {(seg === 'log' || seg === 'travel') && <DateBar />}
-      <Seg label="Eat sections" value={seg} onChange={setSeg} options={[{ v: 'log', l: 'Log' }, { v: 'recipes', l: 'Recipes' }, { v: 'prep', l: 'Meal prep' }, { v: 'travel', l: 'Travel' }]} testid="eat-seg" />
+      <Seg label="Eat sections" value={seg} onChange={setSeg} options={[{ v: 'log', l: 'Log' }, { v: 'plan', l: 'Plan' }, { v: 'recipes', l: 'Recipes' }, { v: 'prep', l: 'Prep' }, { v: 'travel', l: 'Travel' }]} testid="eat-seg" />
       {seg === 'log' && <LogView />}
-      {seg === 'recipes' && <RecipesView />}
-      {seg === 'prep' && <PrepView />}
+      {seg === 'plan' && <PlanView />}
+      {seg === 'recipes' && <RecipeLibrary />}
+      {seg === 'prep' && <PrepCenter />}
       {seg === 'travel' && <TravelView />}
     </div>
   );

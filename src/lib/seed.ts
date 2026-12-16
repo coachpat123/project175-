@@ -2,6 +2,7 @@ import type {
   AppData, DayPlan, Exercise, Goal, HowTo, LoadType, PlanItem, Profile, ProgramVersion, Recipe, RecipeVersion, Supplement,
 } from './types';
 import { PROFILE_SEED } from './profile-seed';
+import { planRecipeRecords } from './recipes2';
 
 // Seed values are trial settings, all editable in Plan. Nothing here is a logged result.
 // No workouts, food logs, weigh-ins, PRs or streaks are ever seeded.
@@ -160,6 +161,8 @@ export function seedData(today: string, now: number): Partial<AppData> {
     const add = mainFoodRecords(now, list, base);
     recipes.push(...add.recipes.map((r) => ({ ...r, favorite: false, archived: true }))); recipeVersions.push(...add.recipeVersions);
   }
+  const pack = planRecipeRecords(now, false);
+  recipes.push(...pack.recipes); recipeVersions.push(...pack.recipeVersions);
   const supplements: Supplement[] = SUPPS.map((name, i) => ({ id: `sp-${i + 1}`, name, dose: '', unit: '', time: '', caffeine: '', notes: '', archived: false, order: i, createdAt: now }));
   return { profile: [profile], goals: [goal], exercises, programs: [program], recipes, recipeVersions, supplements };
 }

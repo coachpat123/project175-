@@ -9,6 +9,8 @@ import { todaySummary } from '../lib/summary';
 import { EntrySheet } from './Eat';
 import { WorkoutPicker } from './Train';
 import { AddFoodButtons } from './FoodFlow';
+import { TodayMealsCard } from './Nutrition';
+import { reminders as planReminders } from '../lib/plan';
 
 export function DateBar() {
   const c = useApp();
@@ -311,6 +313,8 @@ function Reminders() {
   const lastM = [...c.data.measurements].sort((a, b) => (a.date < b.date ? 1 : -1))[0];
   if (p.reminders.measure && (!lastM || diffDays(c.today, lastM.date) >= 14) && c.data.checkins.length >= 3)
     out.push(<div key="m" className="notice"><span>Measurements due (every 2 weeks).</span><Btn small onClick={() => c.setTab('progress')}>Measure</Btn></div>);
+  for (const [i, r] of planReminders(c.data, c.today).entries()) if (r.kind !== 'prep')
+    out.push(<div key={`pr${i}`} className={`notice ${r.kind === 'thaw' ? 'thaw' : ''}`} data-testid={`reminder-${r.kind}`}><span>{r.text}</span><Btn small onClick={() => { sessionStorage.setItem('eatTab', 'prep'); c.setTab('eat'); }}>Prep</Btn></div>);
   return out.length ? <div className="notices">{out}</div> : null;
 }
 
@@ -324,6 +328,7 @@ export function Today() {
       <WeightCard />
       <WorkoutCard />
       <NutritionCard />
+      <TodayMealsCard />
       <AddFoodButtons />
       <QuickFavorites />
       <RecentMeals />

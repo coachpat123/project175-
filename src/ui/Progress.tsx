@@ -6,6 +6,7 @@ import { weighIns, trailingAverage, weeklyReview, previewGoalChange, carbsFor, w
 import { newGoal } from '../actions';
 import { weeklySummary, weekRangeLabel } from '../lib/summary';
 import { CopyPreview } from './Today';
+import { NutritionAnalytics } from './Nutrition';
 import type { Measurement, Photo, SetLog } from '../lib/types';
 
 type Range = '1' | '4' | '12' | 'all';
@@ -302,6 +303,7 @@ export function Progress() {
       <Seg label="Range" value={r} onChange={setR} options={[{ v: '1', l: '1 wk' }, { v: '4', l: '4 wk' }, { v: '12', l: '12 wk' }, { v: 'all', l: 'All' }]} />
       <WeightSection start={start} />
       <ReviewCard />
+      <NutritionAnalytics start={start} />
       <DailySection start={start} />
       <LiftSection start={start} />
       <Consistency />

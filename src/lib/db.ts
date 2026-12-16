@@ -1,7 +1,7 @@
 import { STORES, keyOf, emptyData, type AppData, type StoreName } from './types';
 
 const DB_NAME = 'project175';
-const DB_VERSION = 2; // v2 adds the sync outbox
+const DB_VERSION = 3; // v2 adds the sync outbox; v3 adds meal plan and prep inventory
 export const SCHEMA_VERSION = 1;
 
 let dbp: Promise<IDBDatabase> | null = null;
