@@ -28,6 +28,8 @@ export interface Profile {
   restCompoundSec: number;
   restIsolationSec: number;
   shareSymptoms: boolean;
+  /** What a blank RIR box counts as when a set is logged. Undefined = 0; null = leave blank. */
+  blankRir?: number | null;
   lastBackupAt: number | null;
   reminders: { backup: boolean; measure: boolean; prep: boolean; review: boolean };
   sex?: 'male' | 'female' | null;

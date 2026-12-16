@@ -96,6 +96,9 @@ function SettingsSection() {
         <Field label="Review: min complete food logs / week"><NumInput label="Min food logs" decimal={false} value={p.reviewMinFoodLogs} onSave={(n) => n != null && n >= 1 && n <= 7 && set({ reviewMinFoodLogs: n })} /></Field>
       </div>
       <p className="muted small">Units: pounds and inches. Weights show to 0.1 lb; stored values keep full precision.</p>
+      <Field label="Blank RIR counts as" hint="Used when you log a set without typing reps in reserve. Weight increases are only suggested at 1+ RIR.">
+        <Seg label="Blank RIR" value={p.blankRir === undefined ? '0' : p.blankRir === null ? 'blank' : String(p.blankRir)} onChange={(v) => set({ blankRir: v === 'blank' ? null : Number(v) })}
+          options={[{ v: '0', l: '0' }, { v: '1', l: '1' }, { v: '2', l: '2' }, { v: 'blank', l: 'Leave blank' }]} /></Field>
       <Toggle checked={p.shareSymptoms} onChange={(b) => set({ shareSymptoms: b })} label="Include symptoms in weekly copy by default" />
     </>
   );

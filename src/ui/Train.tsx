@@ -78,7 +78,8 @@ function SetRow({ s, se, ex, index, side, warm, logged, sugg }: RowProps) {
       saveSession(c, { ...cur, drafts: { ...cur.drafts, [key]: { weight: nw, reps: nr, rir: nrir } } });
     }, 350);
   };
-  const wn = parseNum(w), rn = parseNum(r), rirn = parseNum(rir);
+  const blankRir = c.profile.blankRir === undefined ? 0 : c.profile.blankRir;
+  const wn = parseNum(w), rn = parseNum(r), rirn = warm ? null : rir.trim() === '' ? blankRir : parseNum(rir);
   const valid = wn != null && wn >= 0 && rn != null && rn > 0 && Number.isInteger(rn) && (rir === '' || (rirn != null && rirn >= 0 && rirn <= 10));
   const complete = async () => {
     if (!valid) return;
@@ -120,7 +121,7 @@ function SetRow({ s, se, ex, index, side, warm, logged, sugg }: RowProps) {
       <span className="x">×</span>
       <input className="inp setin" inputMode="numeric" aria-label={`${label} reps`} value={r} data-testid="in-r" onFocus={(e: { target: HTMLInputElement }) => e.target.select()}
         onChange={(e: { target: HTMLInputElement }) => { setR(e.target.value); persistDraft(w, e.target.value, rir); }} />
-      {!warm && <input className="inp ririn" inputMode="numeric" aria-label={`${label} reps in reserve`} placeholder="RIR" value={rir} data-testid="in-rir"
+      {!warm && <input className="inp ririn" inputMode="numeric" aria-label={`${label} reps in reserve`} placeholder={blankRir == null ? 'RIR' : String(blankRir)} value={rir} data-testid="in-rir"
         onChange={(e: { target: HTMLInputElement }) => { setRir(e.target.value); persistDraft(w, r, e.target.value); }} />}
       <button type="button" className="check" disabled={!valid} onClick={complete} aria-label={editing ? `Save ${label}` : `Complete ${label}`} data-testid="check"><Icon name="check" size={26} /></button>
     </div>

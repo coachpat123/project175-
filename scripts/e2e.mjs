@@ -512,6 +512,7 @@ try {
     await pf.waitForTimeout(200);
     for (let i = 0; i < 2; i++) { await pf.click('[data-testid=fab]'); await pf.waitForTimeout(250); }
     let df = await dump(pf);
+    check('A blank RIR box logs as 0 RIR', (await dump(pf)).sets.filter((x) => x.exerciseId === 'ex-bench').every((x) => x.rir === 0));
     check('Three taps log three bench sets with the suggested numbers', df.sets.filter((x) => x.exerciseId === 'ex-bench' && !x.warmup).length === 3);
     check('Then it offers the next exercise', /Next exercise[\s\S]*Incline dumbbell press/.test(await text(pf, '[data-testid=fab]')));
     await pf.screenshot({ path: `${SHOTS}/11-fab.png` });
