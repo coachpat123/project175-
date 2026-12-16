@@ -21,7 +21,7 @@ declare module 'react' {
   export type KeyboardEvent = { key: string; preventDefault(): void };
 }
 declare module 'react-dom/client' {
-  export function createRoot(el: Element): { render(n: any): void };
+  export function createRoot(el: Element, opts?: any): { render(n: any): void };
 }
 declare module 'react/jsx-runtime' {
   export const jsx: any; export const jsxs: any; export const Fragment: any;

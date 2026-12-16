@@ -25,9 +25,16 @@ export function openDB(): Promise<IDBDatabase> {
       for (const s of STORES) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: keyOf(s) });
       if (!db.objectStoreNames.contains(OUTBOX)) db.createObjectStore(OUTBOX, { keyPath: 'key' });
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error('Database is open in another tab with an older version. Close other tabs and reload.'));
+    req.onsuccess = () => {
+      const db = req.result;
+      // Let a newer version of the app upgrade the database instead of being blocked by this copy.
+      db.onversionchange = () => { db.close(); dbp = null; };
+      resolve(db);
+    };
+    req.onerror = () => { dbp = null; reject(req.error); };
+    // An older copy of the app still has the database open. The open request continues once it closes,
+    // so wait rather than fail; the boot screen explains if it takes long.
+    req.onblocked = () => { window.dispatchEvent(new Event('p175:db-blocked')); };
   });
   return dbp;
 }

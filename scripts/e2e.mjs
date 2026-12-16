@@ -386,8 +386,8 @@ try {
   {
     const { ctx: cd, page: pd } = await newPage();
     await openApp(pd); await pd.waitForSelector('[data-testid=daily-stats]');
-    await pd.fill('[data-testid=ds-bed]', '23:30'); await pd.fill('[data-testid=ds-wake]', '07:45');
-    await pd.waitForTimeout(300);
+    await pd.fill('[data-testid=ds-bed]', '23:30'); await pd.waitForTimeout(300); await pd.fill('[data-testid=ds-wake]', '07:45');
+    await pd.waitForFunction(() => (document.querySelector('[data-testid=ds-hours]'))?.value === '8.25', null, { timeout: 4000 }).catch(() => {});
     check('Bed 11:30 PM → woke 7:45 AM computes 8.25 h sleep', (await pd.inputValue('[data-testid=ds-hours]')) === '8.25');
     await pd.click('[data-testid=water-16]'); await pd.click('[data-testid=water-16]'); await pd.waitForTimeout(200);
     check('Two +16 oz taps = 32 oz water', /^32/.test(await text(pd, '[data-testid=ds-water]')));
