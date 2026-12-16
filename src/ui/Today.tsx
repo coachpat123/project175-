@@ -7,6 +7,7 @@ import type { CheckIn } from '../lib/types';
 import { saveCheckin, startSession, activeSession, logRecipe } from '../actions';
 import { todaySummary } from '../lib/summary';
 import { EntrySheet } from './Eat';
+import { WorkoutPicker } from './Train';
 
 export function DateBar() {
   const c = useApp();
@@ -125,6 +126,7 @@ function WorkoutCard() {
             : plan.type === 'rest' ? <Btn small onClick={() => c.setTab('progress')}>Weekly review</Btn> : null}
       </div>
       {plan.type === 'rest' && <p className="muted small">Rest days never count as missed lifts.</p>}
+      {!act && !done.length && <Btn small kind="ghost" onClick={() => c.openModal({ title: 'Pick a workout', body: () => <WorkoutPicker date={date} /> })} testid="change-workout"><Icon name="swap" size={18} /> Doing a different workout?</Btn>}
     </Card>
   );
 }

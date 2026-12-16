@@ -32,14 +32,15 @@ export function logRecipe(c: Ctx, recipeId: string, amount: number, date: ISODat
   return c.commit([{ store: 'meals', put: e }], { toast: `Logged ${label}`, undo: true });
 }
 
-export function activeSession(c: Ctx): Session | null {
-  return c.data.sessions.find((s) => s.status === 'active') ?? null;
+export function activeSession(c: Ctx, fresh = false): Session | null {
+  return (fresh ? c.latest() : c.data).sessions.find((s) => s.status === 'active') ?? null;
 }
 
 export function buildSession(c: Ctx, date: ISODate): Session {
-  const { plan, program, weekday } = planFor(c.data.programs, c.data.overrides, date);
+  const d = c.latest();
+  const { plan, program, weekday } = planFor(d.programs, d.overrides, date);
   const exercises: SessionExercise[] = plan.items.map((i) => {
-    const ex = c.data.exercises.find((e) => e.id === i.exerciseId);
+    const ex = d.exercises.find((e) => e.id === i.exerciseId);
     return {
       id: uid('se-'), exerciseId: i.exerciseId, sets: i.sets, repMin: i.repMin, repMax: i.repMax, refNote: i.refNote, refWeight: i.refWeight,
       skipped: false, done: false, formClean: null, progressionDecision: null, warmups: 0, extraSets: 0,
@@ -54,7 +55,7 @@ export function buildSession(c: Ctx, date: ISODate): Session {
 }
 
 export async function startSession(c: Ctx, date: ISODate): Promise<Session | null> {
-  const act = activeSession(c);
+  const act = activeSession(c, true);
   if (act) { c.setTab('train'); return act; }
   const s = buildSession(c, date);
   const ok = await c.commit([{ store: 'sessions', put: s }]);

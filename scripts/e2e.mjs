@@ -355,11 +355,26 @@ try {
     await cd.close();
   }
 
+  /* ---------- 8c. Pick a different workout for today ---------- */
+  {
+    const { ctx: cw, page: pw } = await newPage();
+    await pw.goto(URL); await pw.waitForSelector('[data-testid=workout-card]');
+    await pw.click('[data-testid=change-workout]');
+    await pw.click('[data-testid=pick-day-2]');
+    await pw.waitForSelector('[data-testid=active-session]');
+    const dw = await dump(pw);
+    const sess = dw.sessions.find((x) => x.date === TODAY);
+    const ov = dw.overrides.find((o) => o.id === TODAY);
+    check("Picking Tuesday's workout today starts Back & triceps", sess?.title === 'Back & triceps' && sess.status === 'active');
+    check('Only today is changed; next week keeps its normal plan', (wd(TODAY) === 2 ? !ov : ov?.weekday === 2) && !dw.overrides.some((o) => o.id === addDays(TODAY, 7)));
+    await cw.close();
+  }
+
   /* ---------- 9. Tabs, layout, dead buttons ---------- */
   {
     const { ctx: c7, page: p7 } = await newPage();
     await p7.goto(URL); await p7.waitForSelector('[data-testid=page-today]');
-    await p7.click('[data-testid=start-workout]').catch(async () => { await tab(p7, 'train'); await p7.click('[data-testid=train-seg] >> text=Week'); await p7.click(`[data-testid=start-${MONDAY}]`); });
+    await tab(p7, 'train'); await p7.click('[data-testid=train-seg] >> text=Week'); await p7.click(`[data-testid=start-${MONDAY}]`);
     await p7.waitForSelector('[data-testid=active-session]');
     const first = p7.locator('.exblock.open [data-testid=row-s0both]');
     await first.locator('[data-testid=in-r]').fill('11');

@@ -437,6 +437,7 @@ function WeekView() {
               <div className="grow"><b>{plan.title}</b>{moved && <small className="pill">moved</small>}{st && <small className={cx('pill', st === 'done' && 'ok')}>{st}</small>}</div>
               <div className="wkact">
                 {plan.type !== 'rest' && !ss.length && !act && <Btn small kind="primary" onClick={() => startSession(c, d)} testid={`start-${d}`}>Start</Btn>}
+                {!ss.length && <IconBtn icon="swap" label={`Change workout for ${fmtDate(d)}`} onClick={() => c.openModal({ title: 'Pick a workout', body: () => <WorkoutPicker date={d} /> })} testid={`change-${d}`} />}
                 {plan.type !== 'rest' && !ss.length && <IconBtn icon="cal" label={`Move ${plan.title}`} onClick={() => c.openModal({ title: 'Move session', body: () => <MoveSheet date={d} /> })} testid={`move-${d}`} />}
                 {plan.type !== 'rest' && !ss.length && d <= c.today && <Btn small kind="ghost" onClick={() => { const sk = buildSession(c, d); c.commit([{ store: 'sessions', put: { ...sk, status: 'skipped', finishedAt: Date.now() } }], { toast: 'Marked skipped', undo: true }); }}>Skip</Btn>}
                 {moved && !ss.length && <Btn small kind="ghost" onClick={() => c.commit([{ store: 'overrides', del: d }], { toast: 'Reset to default', undo: true })}>Reset</Btn>}
@@ -617,6 +618,41 @@ function ProgramEditor() {
   );
 }
 
+/* ---------------- Pick a different workout for a day ---------------- */
+export function WorkoutPicker({ date }: { date: string }) {
+  const c = useApp();
+  const prog = programOn(c.data.programs, date) ?? c.data.programs[0];
+  const cur = planFor(c.data.programs, c.data.overrides, date);
+  const natural = weekday(date);
+  const act = activeSession(c);
+  const canStart = date <= c.today && !act;
+  const pick = async (wd: number | null) => {
+    const op: Op = wd === natural ? { store: 'overrides', del: date }
+      : { store: 'overrides', put: { id: date, weekday: wd, note: wd == null ? 'Rest instead' : `Picked ${prog.days[String(wd)].title}`, createdAt: Date.now() } };
+    const title = wd == null ? 'Rest' : prog.days[String(wd)].title;
+    if (!(await c.commit([op], { toast: `${fmtDate(date, { weekday: true })}: ${title}`, undo: true }))) return;
+    c.closeModal();
+    if (wd != null && canStart && prog.days[String(wd)].type !== 'rest') await startSession(c, date);
+  };
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  return (
+    <div className="sheet-form" data-testid="workout-picker">
+      <p className="muted small">What are you doing {date === c.today ? 'today' : `on ${fmtDate(date, { weekday: true })}`}? {canStart ? 'Picking a workout starts it.' : act ? 'Finish your current session first to start this one.' : 'It will be ready to start that day.'} Only this date changes — the rest of your schedule stays the same.</p>
+      <ul className="list">{order.map((wd) => {
+        const p = prog.days[String(wd)];
+        const on = cur.weekday === wd && cur.plan.type !== 'rest' || (p.type === 'rest' && cur.plan.type === 'rest' && cur.weekday === wd);
+        return (
+          <li key={wd}><button type="button" className="rowbtn" onClick={() => pick(wd)} data-testid={`pick-day-${wd}`} aria-current={on ? 'true' : undefined}>
+            <span><b>{p.title}{on ? ' · planned' : ''}</b><small>{dayName(wd, true)}'s workout · {p.type === 'lift' ? `${p.items.length} exercises` : p.type === 'run' ? 'run / mobility' : 'rest'}</small></span>
+            <span>{canStart && p.type !== 'rest' ? 'Start' : 'Pick'}</span></button></li>
+        );
+      })}
+        <li><button type="button" className="rowbtn" onClick={() => pick(null)} data-testid="pick-rest"><span><b>Rest / travel day</b><small>Nothing planned</small></span><span>Pick</span></button></li>
+      </ul>
+    </div>
+  );
+}
+
 /* ---------------- Train page ---------------- */
 export function Train() {
   const c = useApp();
@@ -632,7 +668,8 @@ export function Train() {
         <Card><Empty>No active session.</Empty>
           {planFor(c.data.programs, c.data.overrides, c.today).plan.type !== 'rest'
             ? <Btn kind="primary" block onClick={() => startSession(c, c.today)} testid="start-today"><Icon name="play" /> Start {planFor(c.data.programs, c.data.overrides, c.today).plan.title}</Btn>
-            : <p className="muted">Today is a rest day. Start another day from Week.</p>}
+            : <p className="muted">Today is a rest day.</p>}
+          <Btn block onClick={() => c.openModal({ title: 'Pick a workout', body: () => <WorkoutPicker date={c.today} /> })} testid="pick-workout"><Icon name="swap" size={18} /> Do a different workout</Btn>
           <Btn block kind="ghost" onClick={() => c.openModal({ title: 'Flag a symptom', body: () => <SymptomSheet s={null} exerciseId={null} /> })}><Icon name="flag" size={18} /> Flag pain / tingling / numbness</Btn>
         </Card>))}
       {seg === 'week' && <WeekView />}
