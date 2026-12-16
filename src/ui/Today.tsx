@@ -101,7 +101,7 @@ function WeightCard() {
           {lastAvg && prevAvg && <span className={cx('delta', lastAvg.avg - prevAvg.avg >= 0 ? 'pos' : 'neg')}>{lastAvg.avg - prevAvg.avg >= 0 ? '+' : ''}{fmt(lastAvg.avg - prevAvg.avg, 1)}/wk</span>}
           {lastAvg && <span className="k">{lastAvg.n} of 7 days</span>}</div>
         <div><span className="k">Goal</span><b data-testid="goal-line">{fmt(c.profile.startWeight, 0)} → {fmt(c.profile.goalWeight, 0)}</b>
-          <span className="k" data-testid="to-gain">{toGo > 0 ? `${fmt(toGo, 1)} lb to gain` : 'Goal reached'}</span></div>
+          <span className="k" data-testid="to-gain">{c.profile.goalType === 'lose' ? (toGo < 0 ? `${fmt(-toGo, 1)} lb to lose` : 'Goal reached') : c.profile.goalType === 'maintain' ? `${fmt(Math.abs(toGo), 1)} lb from goal` : toGo > 0 ? `${fmt(toGo, 1)} lb to gain` : 'Goal reached'}</span></div>
       </div>
     </Card>
   );

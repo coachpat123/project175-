@@ -9,6 +9,7 @@ import {
 } from '../src/lib/calc';
 import { lateNightChoice, localDate, addDays, weekStart, weekday } from '../src/lib/dates';
 import { buildBackup, validateBackup, csvExports } from '../src/lib/backup';
+import { estimateTargets, TEMPLATES, dayOptions } from '../src/lib/templates';
 import { weeklySummary } from '../src/lib/summary';
 
 const NOW = Date.UTC(2026, 11, 15, 20, 0); // Tue Dec 15 2026, 2 PM Chicago
@@ -221,4 +222,31 @@ test('sleep from bed/wake times crosses midnight; daily averages skip missing da
   assert.equal(sleepFromTimes('23:30', null), null);
   const cks = [{ ...ck('2026-12-01', null), steps: 8000 }, { ...ck('2026-12-02', null) }, { ...ck('2026-12-03', null), steps: 10000 }];
   assert.deepEqual(metricAverage(cks, 'steps', null, '2026-12-31'), { avg: 9000, n: 2 });
+});
+
+test('setup estimate: Mifflin-St Jeor with a modest surplus, carbs from the remainder', () => {
+  const t = estimateTargets({ sex: 'male', age: 28, heightIn: 72, weightLb: 153, goal: 'gain', liftDays: 5 })!;
+  assert.equal(t.kcal % 50, 0);
+  assert.ok(t.kcal >= 2900 && t.kcal <= 3100, String(t.kcal));
+  assert.equal(t.protein, 138);
+  assert.equal(Math.round((t.kcal - 4 * t.protein - 9 * t.fat) / 4), t.carbs);
+  const lose = estimateTargets({ sex: 'female', age: 35, heightIn: 65, weightLb: 170, goal: 'lose', liftDays: 3 })!;
+  assert.ok(lose.kcal < lose.maintenance && lose.protein === 170);
+  assert.equal(estimateTargets({ sex: 'male', age: 0, heightIn: 72, weightLb: 153, goal: 'gain', liftDays: 4 }), null);
+});
+
+test('program templates only reference real exercises and offer run/rest options', () => {
+  const ids = new Set(seeded().exercises.map((e) => e.id));
+  for (const t of TEMPLATES) {
+    for (const d of Object.values(t.days)) for (const i of d.items) assert.ok(ids.has(i.exerciseId), `${t.id}: ${i.exerciseId}`);
+    assert.equal(Object.keys(t.days).length, 7);
+    const opts = dayOptions(t); assert.ok(opts.some((o) => o.type === 'rest') && opts.some((o) => o.type === 'run'));
+  }
+});
+
+test('weekly review never suggests eating more for a fat-loss goal', () => {
+  const d = weekData([153, 152.6]);
+  d.profile[0] = { ...d.profile[0], goalType: 'lose' };
+  const a = weeklyReview(d, TODAY).action;
+  assert.equal(a.kind, 'hold');
 });

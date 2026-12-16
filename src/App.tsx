@@ -8,6 +8,7 @@ import { Eat } from './ui/Eat';
 import { Progress } from './ui/Progress';
 import { Plan } from './ui/Plan';
 import { activeSession } from './actions';
+import { Onboarding } from './ui/Onboarding';
 
 const TABS = [
   { id: 'today', label: 'Today', icon: 'today' },
@@ -92,6 +93,9 @@ function Offline() {
 
 export function App({ initial }: { initial: AppData }) {
   const ctx = useAppState(initial);
+  if (ctx.data.meta.find((m) => m.key === 'onboarding')?.value === 'pending') {
+    return <AppCtx.Provider value={ctx}><SaveError /><Onboarding /><div className="dock"><Toasts /></div></AppCtx.Provider>;
+  }
   return (
     <AppCtx.Provider value={ctx}>
       <div className="shell">

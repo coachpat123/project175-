@@ -11,6 +11,7 @@ const h = (setup: string, cue1: string, cue2: string, mistake: string): HowTo =>
 type ExSeed = [id: string, name: string, kind: 'compound' | 'isolation', load: LoadType, inc: number, uni: boolean, how: HowTo];
 
 const EX: ExSeed[] = [
+  ['db-ohp', 'Dumbbell shoulder press', 'compound', 'dumbbell', 5, false, h('Seated, back supported, dumbbells at shoulder height.', 'Press up and slightly in without arching.', 'Lower under control to ear level.', 'Leaning back to turn it into an incline press.')],
   ['bench', 'Barbell bench press', 'compound', 'barbell', 5, false, h('Eyes under the bar, shoulder blades pulled back and down, slight arch.', 'Feet planted, controlled descent to the lower chest.', 'Wrists stacked over forearms, press up and slightly back.', 'Bouncing the bar off the chest or flaring elbows to 90°.')],
   ['incline-db', 'Incline dumbbell press', 'compound', 'dumbbell', 5, false, h('Bench at 30–45°. Kick dumbbells up from the thighs.', 'Lower under control to upper-chest level.', 'Press up and slightly in; keep shoulder blades set.', 'Bench too steep, turning it into a shoulder press.')],
   ['preacher', 'Dumbbell preacher curl', 'isolation', 'dumbbell', 2.5, false, h('Armpit snug on the pad top, upper arm flat on the pad.', 'Curl without lifting the elbow.', 'Lower slowly to nearly straight.', 'Dropping fast into the bottom with a locked elbow.')],
@@ -42,7 +43,14 @@ const EX: ExSeed[] = [
   ['decline-crunch', 'Weighted decline crunch', 'isolation', 'plates', 2.5, false, h('Feet hooked on a decline bench, plate on the chest.', 'Curl the spine up, ribs toward hips.', 'Lower one vertebra at a time.', 'Yanking the neck forward.')],
 ];
 
-const pi = (exerciseId: string, sets: number, repMin: number, repMax: number, refNote: string, refWeight: number | null): PlanItem =>
+export function seedExercises(now: number): Exercise[] {
+  return EX.map(([id, name, kind, loadType, increment, unilateral, howTo]) => ({
+    id: `ex-${id}`, name, kind, loadType, increment, unilateral, machineName: '', grip: '', seat: '', howTo,
+    approvedNext: null, archived: false, createdAt: now, updatedAt: now,
+  }));
+}
+
+export const pi = (exerciseId: string, sets: number, repMin: number, repMax: number, refNote: string, refWeight: number | null): PlanItem =>
   ({ exerciseId, sets, repMin, repMax, refNote, refWeight });
 
 export const SEED_DAYS: Record<string, DayPlan> = {
@@ -136,10 +144,7 @@ export function seedData(today: string, now: number): Partial<AppData> {
   };
   const goal: Goal = { id: 'goal-seed', effectiveDate: '2000-01-01', kcal: 2900, protein: 150, carbs: 395, fat: 80,
     weeklyGainMin: 0.4, weeklyGainMax: 0.75, note: 'Starting trial targets', createdAt: now };
-  const exercises: Exercise[] = EX.map(([id, name, kind, loadType, increment, unilateral, howTo]) => ({
-    id: `ex-${id}`, name, kind, loadType, increment, unilateral, machineName: '', grip: '', seat: '', howTo,
-    approvedNext: null, archived: false, createdAt: now, updatedAt: now,
-  }));
+  const exercises: Exercise[] = seedExercises(now);
   const days: Record<string, DayPlan> = {};
   for (const [k, v] of Object.entries(SEED_DAYS)) days[k] = { ...v, items: v.items.map((i) => ({ ...i, exerciseId: `ex-${i.exerciseId}` })) };
   const program: ProgramVersion = { id: 'prog-seed', effectiveFrom: '2000-01-01', days, note: 'Starting program', createdAt: now };

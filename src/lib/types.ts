@@ -30,6 +30,8 @@ export interface Profile {
   shareSymptoms: boolean;
   lastBackupAt: number | null;
   reminders: { backup: boolean; measure: boolean; prep: boolean; review: boolean };
+  sex?: 'male' | 'female' | null;
+  goalType?: 'gain' | 'lose' | 'maintain';
   updatedAt: number;
 }
 

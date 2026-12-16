@@ -48,14 +48,62 @@ const putRecords = (page, ops) => page.evaluate((ops) => new Promise((res, rej) 
     tx.oncomplete = () => { db.close(); res(true); }; tx.onerror = () => rej(tx.error);
   };
 }), ops);
+// Fresh browsers show setup first; most checks start from the skipped (default) state.
+async function openApp(page) {
+  await page.goto(URL);
+  await page.waitForSelector('[data-testid=onboarding], [data-testid=page-today]');
+  if (await page.locator('[data-testid=ob-skip]').count()) { await page.click('[data-testid=ob-skip]'); }
+  await page.waitForSelector('[data-testid=page-today]');
+}
 const text = (page, sel) => page.locator(sel).first().innerText();
 const tab = (page, t) => page.click(`[data-testid=tab-${t}]`);
 const noHScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
 try {
+  /* ---------- 0. Onboarding walkthrough ---------- */
+  {
+    const { ctx: co, page: po } = await newPage();
+    await po.goto(URL); await po.waitForSelector('[data-testid=onboarding]');
+    await po.screenshot({ path: `${SHOTS}/00-onb-welcome.png` });
+    await po.click('[data-testid=ob-next]');
+    await po.fill('[data-testid=ob-name]', 'Sam'); await po.fill('[data-testid=ob-age]', '31');
+    await po.fill('[data-testid=ob-ft]', '5'); await po.fill('[data-testid=ob-in]', '10');
+    await po.fill('[data-testid=ob-weight]', '180'); await po.fill('[data-testid=ob-goal]', '170');
+    await po.click('[data-testid=ob-next]');
+    const kcal = Number(await po.inputValue('[data-testid=ob-kcal]'));
+    check('Setup estimates calories for a fat-loss goal', kcal > 1500 && kcal < 2600, `${kcal} kcal`);
+    await po.screenshot({ path: `${SHOTS}/00-onb-targets.png` });
+    await po.click('[data-testid=ob-next]');
+    await po.click('[data-testid=ob-tpl-ul4]'); await po.click('[data-testid=ob-next]');
+    await po.selectOption('[data-testid=ob-day-3]', 'Recovery run & mobility');
+    await po.screenshot({ path: `${SHOTS}/00-onb-week.png` });
+    await po.click('[data-testid=ob-next]');
+    await po.click('[data-testid=ob-food-rc-chicken-rice]'); await po.click('[data-testid=ob-food-rc-protein-water]');
+    await po.fill('[data-testid=ob-cf-name]', 'Protein bar'); await po.fill('[data-testid=ob-cf-kcal]', '210'); await po.click('[data-testid=ob-cf-add]');
+    await po.screenshot({ path: `${SHOTS}/00-onb-foods.png` });
+    await po.click('[data-testid=ob-next]');
+    await po.click('[data-testid=ob-next]');
+    await po.waitForSelector('[data-testid=page-today]');
+    const d0 = await dump(po);
+    const prof = d0.profile[0];
+    const prog = d0.programs.sort((a, b) => b.createdAt - a.createdAt)[0];
+    const favs = d0.recipes.filter((r) => r.favorite && !r.archived).map((r) => r.name);
+    check('Setup saves profile, goal type and targets', prof.name === 'Sam' && prof.heightIn === 70 && prof.goalWeight === 170 && prof.goalType === 'lose' && d0.goals.length === 1 && d0.goals[0].kcal === kcal);
+    check('Setup saves the chosen program and week', prog.days['1'].title === 'Upper' && prog.days['3'].type === 'run' && prog.days['2'].title === 'Lower');
+    check('Only picked foods become one-tap favorites', favs.length === 3 && favs.includes('Protein bar') && favs.includes('Chicken breast & rice'));
+    check('Today shows goal direction for fat loss', /10 lb to lose/i.test(await text(po, '[data-testid=to-gain]')));
+    await po.reload(); await po.waitForSelector('[data-testid=page-today]');
+    check('Setup does not reappear after reload', !(await po.locator('[data-testid=onboarding]').count()));
+    check('No runtime errors during setup', po.errors.length === 0, po.errors.slice(0, 2).join(' | '));
+    await co.close();
+  }
+
   /* ---------- 1. Fresh profile ---------- */
   const { ctx, page } = await newPage();
   await page.goto(URL);
+  await page.waitForSelector('[data-testid=onboarding]');
+  check('First launch shows setup', true);
+  await page.click('[data-testid=ob-skip]');
   await page.waitForSelector('[data-testid=page-today]');
   check('Fresh profile shows starting → goal weight (160 → 170 placeholders)', (await text(page, '[data-testid=goal-line]')).replace(/\s/g, '') === '160→170');
   check('Shows lb to gain', /10 lb to gain/i.test(await text(page, '[data-testid=to-gain]')));
@@ -233,7 +281,7 @@ try {
     const { ctx: c2, page: p2 } = await newPage();
     const D = addDays(TODAY, 2); // fixed future night, 12:30 AM Chicago
     await p2.clock.setFixedTime(new Date(`${D}T00:30:00-06:00`));
-    await p2.goto(URL); await p2.waitForSelector('[data-testid=late-night]');
+    await openApp(p2); await p2.waitForSelector('[data-testid=late-night]');
     check('Between midnight and 3 AM a Today/Yesterday choice is shown with dates', /Yesterday[\s\S]*Today/.test(await text(p2, '[data-testid=late-night]')));
     await p2.click('[data-testid=pick-yesterday]');
     await p2.click('[data-testid=open-weight]').catch(() => {}); await p2.click('[data-testid=sheet-close]').catch(() => {});
@@ -265,7 +313,7 @@ try {
   };
   {
     const { ctx: c3, page: p3 } = await newPage();
-    await p3.goto(URL); await p3.waitForSelector('[data-testid=page-today]');
+    await openApp(p3); await p3.waitForSelector('[data-testid=page-today]');
     await tab(p3, 'progress');
     check('Missing weeks never create recommendations', /not enough data/i.test(await text(p3, '[data-testid=review-action]')) && !(await p3.locator('[data-testid=review-accept]').count()));
     await putRecords(p3, fixture([153.0, 153.5]));
@@ -277,7 +325,7 @@ try {
   }
   {
     const { ctx: c4, page: p4 } = await newPage();
-    await p4.goto(URL); await p4.waitForSelector('[data-testid=page-today]');
+    await openApp(p4); await p4.waitForSelector('[data-testid=page-today]');
     await putRecords(p4, fixture([153.0, 153.1]));
     await p4.reload(); await tab(p4, 'progress');
     await p4.click('[data-testid=review-accept]');
@@ -295,7 +343,7 @@ try {
   /* ---------- 8. Export, restore into a clean browser, malformed file ---------- */
   {
     const { ctx: c5, page: p5 } = await newPage();
-    await p5.goto(URL); await p5.waitForSelector('[data-testid=page-today]');
+    await openApp(p5); await p5.waitForSelector('[data-testid=page-today]');
     await putRecords(p5, fixture([153.0, 153.4]));
     await p5.reload(); await p5.waitForSelector('[data-testid=page-today]');
     await p5.click('[data-testid=open-weight]'); await p5.fill('[data-testid=weight-input]', '154.2'); await p5.click('[data-testid=weight-save]');
@@ -308,7 +356,7 @@ try {
     const backupPath = `${SHOTS}/backup.json`; await dl.saveAs(backupPath);
     const src = await dump(p5);
     const { ctx: c6, page: p6 } = await newPage();
-    await p6.goto(URL); await p6.waitForSelector('[data-testid=page-today]');
+    await openApp(p6); await p6.waitForSelector('[data-testid=page-today]');
     await tab(p6, 'plan'); await p6.click('[data-testid=plan-data] .acc-h');
     // malformed first
     writeFileSync(`${SHOTS}/bad.json`, '{"app":"project175","schemaVersion":1,"data":{"meals":[{"nope":1}]}}');
@@ -337,7 +385,7 @@ try {
   /* ---------- 8b. Daily stats ---------- */
   {
     const { ctx: cd, page: pd } = await newPage();
-    await pd.goto(URL); await pd.waitForSelector('[data-testid=daily-stats]');
+    await openApp(pd); await pd.waitForSelector('[data-testid=daily-stats]');
     await pd.fill('[data-testid=ds-bed]', '23:30'); await pd.fill('[data-testid=ds-wake]', '07:45');
     await pd.waitForTimeout(300);
     check('Bed 11:30 PM → woke 7:45 AM computes 8.25 h sleep', (await pd.inputValue('[data-testid=ds-hours]')) === '8.25');
@@ -358,7 +406,7 @@ try {
   /* ---------- 8c. Pick a different workout for today ---------- */
   {
     const { ctx: cw, page: pw } = await newPage();
-    await pw.goto(URL); await pw.waitForSelector('[data-testid=workout-card]');
+    await openApp(pw); await pw.waitForSelector('[data-testid=workout-card]');
     await pw.click('[data-testid=change-workout]');
     await pw.click('[data-testid=pick-day-2]');
     await pw.waitForSelector('[data-testid=active-session]');
@@ -373,7 +421,7 @@ try {
   /* ---------- 9. Tabs, layout, dead buttons ---------- */
   {
     const { ctx: c7, page: p7 } = await newPage();
-    await p7.goto(URL); await p7.waitForSelector('[data-testid=page-today]');
+    await openApp(p7); await p7.waitForSelector('[data-testid=page-today]');
     await tab(p7, 'train'); await p7.click('[data-testid=train-seg] >> text=Week'); await p7.click(`[data-testid=start-${MONDAY}]`);
     await p7.waitForSelector('[data-testid=active-session]');
     const first = p7.locator('.exblock.open [data-testid=row-s0both]');
@@ -417,7 +465,7 @@ try {
   // desktop layout
   {
     const ctx8 = await browser.newContext({ viewport: { width: 1280, height: 860 }, timezoneId: 'America/Chicago' });
-    const p8 = await ctx8.newPage(); await p8.goto(URL); await p8.waitForSelector('[data-testid=page-today]');
+    const p8 = await ctx8.newPage(); await openApp(p8); await p8.waitForSelector('[data-testid=page-today]');
     await p8.screenshot({ path: `${SHOTS}/08-desktop.png` });
     check('Desktop shows sidebar navigation', await p8.evaluate(() => getComputedStyle(document.querySelector('.nav')).flexDirection === 'column'));
     await ctx8.close();

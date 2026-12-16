@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from './lib/db';
-import { seedData, mainFoodRecords, FOOD_BATCHES } from './lib/seed';
+import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises } from './lib/seed';
 import { keyOf, type AppData, type StoreName, type Profile, type Goal, type ISODate } from './lib/types';
 import { localDate, lateNightChoice } from './lib/dates';
 import { goalOn } from './lib/calc';
@@ -77,9 +77,18 @@ export async function bootData(): Promise<AppData> {
     ops.push({ store: 'meta', put: { key: 'seeded', value: now } });
     ops.push({ store: 'meta', put: { key: 'schemaVersion', value: SCHEMA_VERSION } });
     for (const [key] of FOOD_BATCHES) ops.push({ store: 'meta', put: { key, value: now } });
+    ops.push({ store: 'meta', put: { key: 'onboarding', value: 'pending' } });
     await write(ops);
     data = await loadAll();
+  } else if (!data.meta.some((m) => m.key === 'onboarding')) {
+    // Devices set up before onboarding existed are already configured.
+    await write([{ store: 'meta', put: { key: 'onboarding', value: 'done' } }]);
+    data = await loadAll();
   }
+  // Add any library exercises this device doesn't have yet (never touches existing ones).
+  const haveEx = new Set(data.exercises.map((e) => e.id));
+  const missingEx = seedExercises(Date.now()).filter((e) => !haveEx.has(e.id));
+  if (missingEx.length) { await write(missingEx.map((e) => ({ store: 'exercises' as const, put: e }))); data = await loadAll(); }
   // One-time food batches for devices seeded before they existed. Never duplicates or overwrites.
   const pending = FOOD_BATCHES.filter(([key]) => !data.meta.some((m) => m.key === key));
   if (pending.length) {

@@ -278,6 +278,11 @@ export function weeklyReview(d: AppData, today: ISODate): Review {
   if (goal.effectiveDate > previous.start) {
     return { ...base, change, action: { kind: 'settling', message: `Targets changed on ${goal.effectiveDate}. Hold until two full weeks on the new goal.` }, calculation: calc };
   }
+  const goalType = p?.goalType ?? 'gain';
+  if (goalType !== 'gain') {
+    const dir = change < 0 ? 'down' : change > 0 ? 'up' : 'flat';
+    return { ...base, change, action: { kind: 'hold', message: `Trend is ${dir} ${Math.abs(change).toFixed(2)} lb/week. Automatic calorie suggestions are tuned for gaining, so targets hold — adjust them in Plan if the trend isn't what you want.` }, calculation: calc };
+  }
   if (latest.avgKcal != null && latest.avgKcal < goal.kcal - 150) {
     return { ...base, change, action: { kind: 'eat-to-target', message: `You averaged ${Math.round(latest.avgKcal)} kcal vs ${goal.kcal} target. Reach the existing goal first.` }, calculation: calc };
   }
