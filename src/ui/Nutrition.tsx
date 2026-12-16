@@ -1,14 +1,14 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useApp, uid, type Op } from '../store';
 import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, Toggle, fmt, parseNum, str, copyText, cx } from './kit';
 import { Search, Amount, type Item } from './FoodFlow';
-import { addDays, fmtDate, fmtClock, weekStart, dayName, weekday, range } from '../lib/dates';
+import { addDays, fmtDate, fmtClock, weekStart, dayName, weekday, range, localDate } from '../lib/dates';
 import { goalOn, remaining, dayTotals } from '../lib/calc';
 import { logRecipe, uncompletePlanned } from '../actions';
-import { normUnit, fmtQty, versionOf, plannedTotals, suggestions, fillWeek, copyWeek, prepWindow, groceryFor, prepNeeds, defaultSplit, reminders, planPackActivate } from '../lib/plan';
-import { nutritionFromIngredients } from '../lib/recipes2';
+import { normUnit, fmtQty, isDryMix, dessertMode, setDessertMode, versionOf, plannedTotals, suggestions, fillWeek, copyWeek, prepWindow, groceryFor, prepNeeds, defaultSplit, reminders, planPackActivate } from '../lib/plan';
+import { nutritionFromIngredients, MUG_SAFETY } from '../lib/recipes2';
 import { AISLE_ORDER, FOOD_LIBRARY } from '../lib/foodlib';
-import type { PlannedMeal, Recipe, RecipeVersion, RecipeCategory, Ingredient, InventoryItem, MealTemplate } from '../lib/types';
+import type { AppData, PlannedMeal, Recipe, RecipeVersion, RecipeCategory, Ingredient, InventoryItem, MealTemplate } from '../lib/types';
 
 export const CATS: { v: RecipeCategory; l: string }[] = [
   { v: 'breakfast', l: 'Breakfast' }, { v: 'lunch', l: 'Lunch' }, { v: 'dinner', l: 'Dinner' }, { v: 'snack', l: 'Snacks' }, { v: 'shake', l: 'Shakes' }, { v: 'dessert', l: 'Desserts' },
@@ -40,11 +40,12 @@ function PlannedRow({ p, compact }: { p: PlannedMeal; compact?: boolean }) {
   const stock = c.data.inventory.filter((i) => i.recipeId === p.recipeId && i.portions > 0);
   const fridge = stock.filter((i) => i.storage === 'fridge').reduce((s, i) => s + i.portions, 0);
   const frozen = stock.filter((i) => i.storage === 'freezer').reduce((s, i) => s + i.portions, 0);
+  const pantry = stock.filter((i) => i.storage === 'pantry').reduce((s, i) => s + i.portions, 0);
   return (
     <li className={cx('plan-row', eaten && 'eaten')} data-testid={`planned-${p.slot}`}>
       <button type="button" className="rowbtn" onClick={() => c.openModal({ title: `${p.slot} · ${fmtDate(p.date, { weekday: true })}`, body: () => <PlannedSheet id={p.id} /> })}>
         <span><b>{rv?.r.name ?? 'Missing recipe'}{p.servings !== 1 ? ` ×${+p.servings.toFixed(2)}` : ''}</b>
-          <small>{fmtClock(p.time)} · {p.slot}{!compact && (fridge || frozen) ? ` · prepped: ${fridge ? `${+fridge.toFixed(1)} fridge` : ''}${fridge && frozen ? ', ' : ''}${frozen ? `${+frozen.toFixed(1)} frozen` : ''}` : ''}</small></span>
+          <small>{fmtClock(p.time)} · {p.slot}{!compact && (fridge || frozen || pantry) ? ` · prepped: ${[fridge && `${+fridge.toFixed(1)} fridge`, frozen && `${+frozen.toFixed(1)} frozen`, pantry && `${+pantry.toFixed(1)} dry mix`].filter(Boolean).join(', ')}` : ''}</small></span>
         <span>{fmt(kc(rv?.v, p.servings))} kcal</span>
       </button>
       <button type="button" className={cx('check', 'small-check', eaten && 'on')} aria-label={eaten ? `Undo ${rv?.r.name}` : `Ate ${rv?.r.name}`} data-testid="plan-check"
@@ -157,6 +158,14 @@ export function PlanView() {
         <Btn onClick={copyPrev} disabled={!prevHas} testid="plan-copy">Copy last week</Btn>
         <Btn onClick={saveTemplate} disabled={!has} testid="plan-save-template">Save as template</Btn>
       </div>
+      {t && dessertMode(t) && (
+        <div className="dessert-mode" data-testid="dessert-mode">
+          <span className="muted small">Weeknight dessert (Mon–Fri)</span>
+          <Seg label="Weeknight dessert" value={dessertMode(t)!} onChange={async (m) => {
+            await c.commit(setDessertMode(c.latest(), m, c.today) as Op[], { toast: m === 'mug' ? 'Weeknights are mug cakes now — replaced, not added' : 'Back to the cookie-dough rotation', undo: true });
+          }} options={[{ v: 'dough', l: 'Cookie dough' }, { v: 'mug', l: '☕ Mug cakes' }]} testid="dessert-seg" />
+        </div>
+      )}
       {!has && <Empty>No meals planned this week. {t ? 'Fill it from your template or copy last week.' : 'Load the Project 175 plan, or add meals to each day.'}</Empty>}
       {days.map((d) => <PlanDay key={d} date={d} />)}
       {has && <Btn small kind="ghost" onClick={clearWeek}>Clear this week</Btn>}
@@ -205,27 +214,50 @@ function AddPlanned({ date }: { date: string }) {
 
 /* ================= Recipe library ================= */
 
+const isMug = (r: Recipe) => !!r.tags?.includes('mug-cake');
+type LibCat = 'all' | 'fav' | 'mug' | RecipeCategory;
+const ART: Record<string, [string, string]> = {
+  'rc-m-lava': ['🍫', '#5b3a29'], 'rc-m-cookie': ['🍪', '#7a5230'], 'rc-m-banana': ['🍌', '#8a6d1f'], 'rc-m-birthday': ['🎂', '#7a3f6e'], 'rc-m-cinnamon': ['🌀', '#7a4b2a'],
+};
+const CAT_ART: Record<string, [string, string]> = { breakfast: ['🥯', '#3d4a6b'], lunch: ['🍗', '#3d5a4a'], dinner: ['🥩', '#5a3d3d'], snack: ['🍎', '#4a5a3d'], shake: ['🥤', '#3d4f6b'], dessert: ['🍨', '#5a3d5a'] };
+/** Simple illustrated header for a recipe card (no photos needed, works offline). */
+export function RecipeArt({ r, small }: { r: Recipe; small?: boolean }) {
+  const [e, col] = ART[r.id] ?? (isMug(r) ? ['☕', '#5b3a29'] : CAT_ART[r.category ?? ''] ?? ['🍽️', '#3a3f4b']);
+  return <div className={cx('recipe-art', small && 'small')} style={{ background: `radial-gradient(circle at 30% 20%, ${col}, #15171c 75%)` }} aria-hidden="true"><span>{e}</span></div>;
+}
+
 export function RecipeLibrary() {
   const c = useApp();
-  const [cat, setCat] = useState<'all' | 'fav' | RecipeCategory>('all');
+  const [cat, setCat] = useState<LibCat>(() => (sessionStorage.getItem('recipeCat') as LibCat) || 'all');
+  const [sort, setSort] = useState<'name' | 'protein' | 'kcal'>('name');
   const [q, setQ] = useState('');
-  const list = c.data.recipes.filter((r) => !r.archived && (cat === 'all' || (cat === 'fav' ? r.favorite : r.category === cat)) && r.name.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => (a.category ?? 'z').localeCompare(b.category ?? 'z') || a.name.localeCompare(b.name));
+  const pickCat = (x: LibCat) => { setCat(x); try { sessionStorage.setItem('recipeCat', x); } catch { /* ignore */ } };
+  const val = (r: Recipe) => versionOf(c.data, r.id)?.v;
+  const list = c.data.recipes.filter((r) => !r.archived && (cat === 'all' || (cat === 'fav' ? r.favorite : cat === 'mug' ? isMug(r) : r.category === cat)) && r.name.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => sort === 'protein' ? (val(b)?.protein ?? -1) - (val(a)?.protein ?? -1) : sort === 'kcal' ? (val(a)?.kcal ?? 1e9) - (val(b)?.kcal ?? 1e9)
+      : (a.category ?? 'z').localeCompare(b.category ?? 'z') || a.name.localeCompare(b.name));
   const archived = c.data.recipes.filter((r) => r.archived);
   const [showArch, setShowArch] = useState(false);
+  const dessertish = cat === 'dessert' || cat === 'mug';
   return (
     <>
-      <Btn kind="primary" block onClick={() => c.openModal({ title: 'New recipe', body: () => <RecipeEditor2 /> })} testid="new-recipe"><Icon name="plus" /> New recipe</Btn>
-      <div className="chips catchips">{[{ v: 'all', l: 'All' }, { v: 'fav', l: '★ Favorites' }, ...CATS].map((x) => (
-        <button key={x.v} type="button" className={cx('chip', cat === x.v && 'on')} onClick={() => setCat(x.v as typeof cat)} data-testid={`cat-${x.v}`}>{x.l}</button>))}</div>
-      <input className="inp" type="search" placeholder="Search recipes" aria-label="Search recipes" value={q} onChange={(e: { target: HTMLInputElement }) => setQ(e.target.value)} />
+      <Btn kind="primary" block onClick={() => c.openModal({ title: cat === 'mug' ? 'New mug cake' : 'New recipe', body: () => <RecipeEditor2 preset={cat === 'mug' ? 'mug' : cat !== 'all' && cat !== 'fav' ? cat : undefined} /> })} testid="new-recipe"><Icon name="plus" /> {cat === 'mug' ? 'New mug cake' : 'New recipe'}</Btn>
+      <div className="chips catchips">{([{ v: 'all', l: 'All' }, { v: 'fav', l: '★ Favorites' }, ...CATS.slice(0, 5), { v: 'dessert', l: 'Desserts' }, { v: 'mug', l: '☕ Mug cakes' }] as { v: LibCat; l: string }[]).map((x) => (
+        <button key={x.v} type="button" className={cx('chip', cat === x.v && 'on')} onClick={() => pickCat(x.v)} data-testid={`cat-${x.v}`}>{x.l}</button>))}</div>
+      <div className="row2">
+        <input className="inp" type="search" placeholder="Search recipes" aria-label="Search recipes" value={q} onChange={(e: { target: HTMLInputElement }) => setQ(e.target.value)} />
+        <select className="inp w-sort" aria-label="Sort recipes" value={sort} onChange={(e: { target: HTMLSelectElement }) => setSort(e.target.value as typeof sort)} data-testid="recipe-sort">
+          <option value="name">A–Z</option><option value="protein">Most protein</option><option value="kcal">Fewest kcal</option></select>
+      </div>
+      {dessertish && <DessertPicks mugOnly={cat === 'mug'} />}
       <Card>
         {!list.length ? <Empty>No recipes here yet.</Empty> : <ul className="list">{list.map((r) => {
-          const v = versionOf(c.data, r.id)?.v;
+          const v = val(r);
           return (
             <li key={r.id}><button type="button" className="rowbtn" onClick={() => c.openModal({ title: r.name, body: () => <RecipeDetail id={r.id} /> })} data-testid={`recipe-${r.id}`}>
-              <span><b>{r.name}{r.favorite ? ' ★' : ''}</b><small>{CATS.find((x) => x.v === r.category)?.l ?? 'Uncategorized'}{v?.prepMin ? ` · ${v.prepMin} min` : ''}{v && v.batchYield > 1 ? ` · makes ${v.batchYield}` : ''}{v?.estimated ? ' · est.' : ''}</small></span>
-              <span>{v?.kcal == null ? '? kcal' : `${fmt(v.kcal)} kcal`}{v?.protein != null ? ` · ${fmt(v.protein)}P` : ''}</span>
+              <RecipeArt r={r} small />
+              <span className="grow"><b>{r.name}{r.favorite ? ' ★' : ''}</b><small>{isMug(r) ? 'Mug cake' : CATS.find((x) => x.v === r.category)?.l ?? 'Uncategorized'}{v?.prepMin ? ` · ${v.prepMin} min` : ''}{v && v.batchYield > 1 ? ` · makes ${v.batchYield}` : ''}{v?.estimated ? ' · est.' : ''}</small></span>
+              <span className="r-macros">{v?.kcal == null ? '? kcal' : `${fmt(v.kcal)} kcal`}{v?.protein != null ? <small>{fmt(v.protein)} g protein</small> : null}</span>
             </button></li>
           );
         })}</ul>}
@@ -237,30 +269,78 @@ export function RecipeLibrary() {
   );
 }
 
+/** Desserts that fit what's left today, most protein first. */
+function DessertPicks({ mugOnly }: { mugOnly: boolean }) {
+  const c = useApp();
+  const date = c.today;
+  const g = goalOn(c.data.goals, date);
+  if (!g) return null;
+  const t = dayTotals(c.data.meals, date);
+  const left = { kcal: g.kcal - t.kcal, protein: g.protein - t.protein };
+  // A planned dessert that isn't eaten yet is what you'd be replacing — so its calories are available.
+  const plannedDessert = c.data.plan.find((p) => p.date === date && p.slot === 'Dessert' && !p.mealId);
+  const picks = c.data.recipes.filter((r) => !r.archived && r.category === 'dessert' && (!mugOnly || isMug(r)))
+    .map((r) => ({ r, v: versionOf(c.data, r.id)?.v })).filter((x) => x.v?.kcal != null && x.v.kcal <= Math.max(0, left.kcal) + 1)
+    .sort((a, b) => (b.v!.protein ?? 0) - (a.v!.protein ?? 0)).slice(0, 3);
+  return (
+    <Card title="Fits what's left today" testid="dessert-picks">
+      <p className="muted small">{left.kcal > 0 ? `${fmt(left.kcal)} kcal and ${fmt(Math.max(0, left.protein))} g protein left` : `You're ${fmt(-left.kcal)} kcal over today`}{t.unknown.kcal ? ' (some logged items have no calories)' : ''}.</p>
+      {picks.length ? <ul className="list">{picks.map(({ r, v }) => (
+        <li key={r.id} className="row-actions"><span className="grow"><b>{r.name}</b><small> · {fmt(v!.kcal)} kcal · {fmt(v!.protein)} g P</small></span>
+          {plannedDessert && plannedDessert.recipeId !== r.id
+            ? <Btn small onClick={() => c.commit([{ store: 'plan', put: { ...plannedDessert, recipeId: r.id } }], { toast: `Tonight's dessert: ${r.name}`, undo: true })} testid={`pick-swap-${r.id}`}>Make tonight's</Btn>
+            : <Btn small onClick={() => logRecipe(c, r.id, 1, date, plannedDessert?.recipeId === r.id ? { plannedId: plannedDessert.id } : {})} testid={`pick-log-${r.id}`}>Log</Btn>}
+        </li>))}</ul> : <p className="muted small">Nothing in this list fits — a half portion might.</p>}
+    </Card>
+  );
+}
+
 export function RecipeDetail({ id }: { id: string }) {
   const c = useApp();
   const rv = versionOf(c.data, id);
   const [make, setMake] = useState<number | null>(null);
+  const [have, setHave] = useState<Set<number>>(new Set());
+  const [cooking, setCooking] = useState(false);
   if (!rv) return <Empty>Recipe not found.</Empty>;
   const { r, v } = rv;
   const yieldN = v.batchYield || 1;
   const servings = make ?? yieldN;
   const k = servings / yieldN;
+  if (cooking) return <CookMode r={r} v={v} scale={k} onExit={() => setCooking(false)} />;
+  const plannedTonight = c.data.plan.find((p) => p.date === c.today && p.slot === 'Dessert' && !p.mealId);
+  const addToGrocery = async () => {
+    const p = c.profile;
+    const extras = [...(p.groceryExtras ?? []), { recipeId: r.id, servings }];
+    const ops: Op[] = [{ store: 'profile', put: { ...p, groceryExtras: extras, updatedAt: Date.now() } }];
+    ops.push(...groceryOps({ ...c.data, profile: [{ ...p, groceryExtras: extras }] }));
+    await c.commit(ops, { toast: `Added ${r.name} ingredients to your grocery list`, undo: true });
+  };
   return (
     <div className="sheet-form" data-testid="recipe-detail">
-      <p className="muted small">{CATS.find((x) => x.v === r.category)?.l ?? 'Uncategorized'}{v.prepMin ? ` · ${v.prepMin} min prep` : ''} · makes {yieldN} serving{yieldN === 1 ? '' : 's'}</p>
+      <RecipeArt r={r} />
+      <p className="muted small">{isMug(r) ? 'Mug cake' : CATS.find((x) => x.v === r.category)?.l ?? 'Uncategorized'}{v.prepMin ? ` · ${v.prepMin} min` : ''} · makes {yieldN} serving{yieldN === 1 ? '' : 's'}</p>
       <div className="macro-strip"><span><b>{fmt(v.kcal)}</b><small>kcal</small></span><span><b>{fmt(v.protein, 1)}</b><small>protein</small></span><span><b>{fmt(v.carbs, 1)}</b><small>carbs</small></span><span><b>{fmt(v.fat, 1)}</b><small>fat</small></span></div>
-      <p className="muted small">Per serving{v.estimated ? ' · estimated from typical ingredient values' : ''}{v.kcal == null ? ' · nutrition unknown — add it in Edit' : ''}.</p>
-      <Field label="Servings to make">
+      <p className="muted small">Per serving{v.estimated ? ' · estimated from typical ingredient values — link an ingredient to your own label food in Edit to make it exact' : v.kcal != null ? ' · from your labels' : ''}{v.kcal == null ? ' · nutrition unknown — add it in Edit' : ''}.</p>
+      <Btn kind="primary" block onClick={async () => { if (await logRecipe(c, r.id, 1, c.activeDate, plannedTonight?.recipeId === r.id && c.activeDate === c.today ? { plannedId: plannedTonight.id } : {})) c.closeModal(); }} testid="detail-log">Log 1 serving · {fmt(v.kcal)} kcal</Btn>
+      {r.category === 'dessert' && plannedTonight && plannedTonight.recipeId !== r.id &&
+        <Btn block onClick={async () => { if (await c.commit([{ store: 'plan', put: { ...plannedTonight, recipeId: r.id } }], { toast: `Tonight's dessert is now ${r.name}`, undo: true })) c.closeModal(); }} testid="detail-swap-tonight">
+          Swap for tonight's {versionOf(c.data, plannedTonight.recipeId)?.r.name ?? 'dessert'}</Btn>}
+      <Field label="Servings">
         <div className="stepper"><IconBtn icon="minus" label="Fewer servings" onClick={() => setMake(Math.max(0.5, servings - (yieldN > 1 ? 1 : 0.5)))} />
           <b data-testid="make-servings">{+servings.toFixed(2)}</b><IconBtn icon="plus" label="More servings" onClick={() => setMake(servings + (yieldN > 1 ? 1 : 0.5))} /></div>
       </Field>
       {v.ingredients.length > 0 && <ul className="list compact" data-testid="recipe-ings">{v.ingredients.map((i, n) => (
-        <li key={n}><span className="grow">{i.qty != null ? (() => { const [u, q] = normUnit(i.unit, i.qty * k); return <b>{fmtQty(q)} {u}</b>; })() : null} {i.name}{i.foodId ? '' : <small className="muted"> · no nutrition</small>}</span></li>))}</ul>}
+        <li key={n}><label className="checkrow grow">
+          <input type="checkbox" checked={have.has(n)} onChange={() => { const s2 = new Set(have); if (s2.has(n)) s2.delete(n); else s2.add(n); setHave(s2); }} aria-label={`Have ${i.name}`} />
+          <span className={cx(have.has(n) && 'strike')}>{i.qty != null ? (() => { const [u, q] = normUnit(i.unit, i.qty * k); return <b>{fmtQty(q)} {u}</b>; })() : null} {i.name}{i.foodId ? '' : <small className="muted"> · no nutrition</small>}</span></label></li>))}</ul>}
+      {isMug(r) && <p className="notice small" data-testid="mug-safety">{MUG_SAFETY}</p>}
+      {v.instructions && <Btn block onClick={() => setCooking(true)} testid="detail-cook"><Icon name="play" size={18} /> Cook step by step</Btn>}
       {v.instructions && <><p className="sect">Instructions</p><p className="instructions">{v.instructions}</p></>}
-      <Btn kind="primary" block onClick={async () => { if (await logRecipe(c, r.id, 1)) c.closeModal(); }} testid="detail-log">Log 1 serving</Btn>
-      <div className="row3">
+      <div className="row2">
         <Btn onClick={() => c.commit([{ store: 'recipes', put: { ...r, favorite: !r.favorite } }], { toast: r.favorite ? 'Removed from favorites' : 'Added to one-tap favorites' })} testid="detail-fav">{r.favorite ? '★ Favorite' : '☆ Favorite'}</Btn>
+        <Btn onClick={addToGrocery} disabled={!v.ingredients.length} testid="detail-grocery"><Icon name="cart" size={18} /> Grocery list</Btn>
+      </div>
+      <div className="row2">
         <Btn onClick={() => c.openModal({ title: 'Edit recipe', body: () => <RecipeEditor2 recipe={r} /> })} testid="detail-edit"><Icon name="edit" size={18} /> Edit</Btn>
         <Btn kind="danger" onClick={async () => { if (await c.commit([{ store: 'recipes', put: { ...r, archived: true } }], { toast: `Archived ${r.name}`, undo: true })) c.closeModal(); }}>Archive</Btn>
       </div>
@@ -268,30 +348,97 @@ export function RecipeDetail({ id }: { id: string }) {
   );
 }
 
+/** Step-by-step cooking with ingredient checklist and a microwave timer for any step that mentions seconds. */
+function CookMode({ r, v, scale, onExit }: { r: Recipe; v: RecipeVersion; scale: number; onExit: () => void }) {
+  const c = useApp();
+  const steps = (v.instructions ?? '').split('\n').map((x) => x.replace(/^\s*\d+[.)]\s*/, '').trim()).filter(Boolean);
+  const [i, setI] = useState(-1); // -1 = gather ingredients
+  const [have, setHave] = useState<Set<number>>(new Set());
+  const step = steps[i] ?? '';
+  const m = /(\d+)\s*[–-]\s*(\d+)\s*seconds?|(\d+)\s*seconds?/.exec(step);
+  const secs = m ? Number(m[1] ?? m[3]) : null;
+  const plannedTonight = c.data.plan.find((p) => p.date === c.today && p.slot === 'Dessert' && !p.mealId && p.recipeId === r.id);
+  return (
+    <div className="sheet-form cook" data-testid="cook-mode">
+      <p className="muted small">{i < 0 ? 'Gather ingredients' : `Step ${i + 1} of ${steps.length}`}</p>
+      {i < 0 ? (
+        <ul className="list compact">{v.ingredients.map((g, n) => (
+          <li key={n}><label className="checkrow grow"><input type="checkbox" checked={have.has(n)} onChange={() => { const s2 = new Set(have); if (s2.has(n)) s2.delete(n); else s2.add(n); setHave(s2); }} aria-label={`Got ${g.name}`} data-testid="cook-ing" />
+            <span className={cx(have.has(n) && 'strike')}>{g.qty != null ? (() => { const [u, q] = normUnit(g.unit, g.qty * scale); return <b>{fmtQty(q)} {u}</b>; })() : null} {g.name}</span></label></li>))}</ul>
+      ) : <p className="cook-step" data-testid="cook-step">{step}</p>}
+      {secs != null && <MicroTimer key={i} seconds={secs} />}
+      {isMug(r) && i >= 0 && /stand|165|springy/i.test(step) && <p className="notice small">{MUG_SAFETY}</p>}
+      <div className="row2">
+        <Btn onClick={() => (i < 0 ? onExit() : setI(i - 1))}>{i < 0 ? 'Back' : 'Previous'}</Btn>
+        {i < steps.length - 1
+          ? <Btn kind="primary" onClick={() => setI(i + 1)} testid="cook-next">Next</Btn>
+          : <Btn kind="primary" onClick={async () => { if (await logRecipe(c, r.id, (v.batchYield || 1) === 1 ? scale : 1, c.today, plannedTonight ? { plannedId: plannedTonight.id } : {})) c.closeModal(); }} testid="cook-log">Done · log it</Btn>}
+      </div>
+    </div>
+  );
+}
+
+function MicroTimer({ seconds }: { seconds: number }) {
+  const [end, setEnd] = useState<number | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const buzzed = useRef(0);
+  useInterval(() => setNow(Date.now()), end ? 250 : null);
+  const left = end ? Math.max(0, Math.ceil((end - now) / 1000)) : seconds;
+  const done = !!end && left === 0;
+  if (done && end && buzzed.current !== end) { buzzed.current = end; try { navigator.vibrate?.([200, 100, 200]); } catch { /* ignore */ } }
+  const start = (ms: number) => { setEnd(ms); setNow(Date.now()); };
+  return (
+    <div className={cx('micro', done && 'done')} data-testid="micro-timer">
+      <b data-testid="micro-left">{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</b>
+      <span>{done ? 'Check it — set and springy? If not, add 15s.' : end ? 'Microwaving…' : 'Microwave timer'}</span>
+      <div className="row2">
+        {!end || done ? <Btn kind="primary" onClick={() => start(Date.now() + seconds * 1000)} testid="micro-start">{done ? 'Restart' : `Start ${seconds}s`}</Btn>
+          : <Btn onClick={() => setEnd(null)} testid="micro-stop">Stop</Btn>}
+        <Btn onClick={() => start((end && !done ? end : Date.now()) + 15000)} testid="micro-15">+15s</Btn>
+      </div>
+    </div>
+  );
+}
+
+function useInterval(fn: () => void, ms: number | null) {
+  const ref = useRef(fn); ref.current = fn;
+  useEffect(() => { if (ms == null) return; const t = setInterval(() => ref.current(), ms); return () => clearInterval(t); }, [ms]);
+}
+
 /** Recipe editor with ingredients linked to foods; nutrition recalculates as ingredients change. */
-export function RecipeEditor2({ recipe }: { recipe?: Recipe }) {
+export function RecipeEditor2({ recipe, preset }: { recipe?: Recipe; preset?: RecipeCategory | 'mug' }) {
   const c = useApp();
   const v = recipe ? versionOf(c.data, recipe.id)?.v : undefined;
   const [name, setName] = useState(v?.name ?? '');
-  const [cat, setCat] = useState<RecipeCategory | ''>(recipe?.category ?? '');
-  const [time, setTime] = useState(recipe?.time ?? '12:00');
+  const [cat, setCat] = useState<RecipeCategory | ''>(recipe?.category ?? (preset === 'mug' ? 'dessert' : preset ?? ''));
+  const [mug, setMug] = useState(recipe ? isMug(recipe) : preset === 'mug');
+  const [time, setTime] = useState(recipe?.time ?? (preset === 'mug' ? '21:30' : '12:00'));
   const [prep, setPrep] = useState(str(v?.prepMin ?? null));
   const [yieldS, setYield] = useState(str(v?.batchYield ?? 1));
-  const [steps, setSteps] = useState(v?.instructions ?? '');
+  const [steps, setSteps] = useState(v?.instructions ?? (preset === 'mug' ? 'Mix everything in a large mug.\nMicrowave for 60–90 seconds.\nKeep going in 15-second bursts until set and springy (165°F).\nLet it stand covered for 2 minutes.' : ''));
   const [ings, setIngs] = useState<Ingredient[]>(v?.ingredients ?? []);
   const anyLinked = ings.some((i) => i.foodId);
   const [manual, setManual] = useState(!anyLinked && !!v && v.kcal != null);
   const [mf, setMf] = useState({ kcal: str(v?.kcal), protein: str(v?.protein), carbs: str(v?.carbs), fat: str(v?.fat) });
   const [view, setView] = useState<'form' | 'pick' | 'line'>('form');
+  const [replaceAt, setReplaceAt] = useState<number | null>(null);
   const [line, setLine] = useState({ name: '', qty: '', unit: '' });
   const y = parseNum(yieldS) ?? 1;
   const auto = nutritionFromIngredients(ings, y, (fid) => {
+    // Your own label foods: per 100 g, or per serving (where 1 serving is stored as 100 "grams").
     const own = c.data.foods.find((f) => f.id === fid);
-    if (own) return own.basis === '100g' && own.kcal != null ? { kcal: own.kcal, protein: own.protein ?? 0, carbs: own.carbs ?? 0, fat: own.fat ?? 0 } : undefined;
+    if (own) return own.kcal != null && own.protein != null && own.carbs != null && own.fat != null ? { kcal: own.kcal, protein: own.protein, carbs: own.carbs, fat: own.fat } : undefined;
     return FOOD_LOOKUP(fid);
   });
   const nutrition = manual ? { kcal: parseNum(mf.kcal), protein: parseNum(mf.protein), carbs: parseNum(mf.carbs), fat: parseNum(mf.fat) } : { kcal: auto.kcal, protein: auto.protein, carbs: auto.carbs, fat: auto.fat };
-  if (view === 'pick') return <PickIngredient onDone={(it) => { if (it) setIngs([...ings, { name: it.food.name, qty: +it.count.toFixed(2), unit: it.unit.label, foodId: it.food.key, grams: +it.grams.toFixed(1) }]); setView('form'); }} />;
+  if (view === 'pick') return <PickIngredient onDone={(it) => {
+    if (it) {
+      const ni: Ingredient = { name: it.food.name, qty: +it.count.toFixed(2), unit: it.unit.label, foodId: it.food.key, grams: +it.grams.toFixed(1) };
+      if (replaceAt != null) setIngs(ings.map((x, j) => (j === replaceAt ? { ...ni, ...(x.prep ? { prep: x.prep } : {}) } : x)));
+      else setIngs([...ings, mug ? { ...ni, prep: 'dry' } : ni]);
+    }
+    setReplaceAt(null); setView('form');
+  }} />;
   if (view === 'line') return (
     <div className="sheet-form">
       <p className="muted small">For things without nutrition (or that you'll add later). They show as missing until linked.</p>
@@ -308,8 +455,9 @@ export function RecipeEditor2({ recipe }: { recipe?: Recipe }) {
     if (!name.trim() || dup || y <= 0) return;
     const rid = recipe?.id ?? uid('rc-');
     const nv: RecipeVersion = { id: uid('rv-'), recipeId: rid, version: (v?.version ?? 0) + 1, name: name.trim(), ingredients: ings, batchYield: y, portionGrams: v?.portionGrams ?? null,
-      ...nutrition, instructions: steps.trim() || undefined, prepMin: parseNum(prep) ?? undefined, estimated: !manual && anyLinked, createdAt: Date.now() };
-    const r: Recipe = { id: rid, name: nv.name, category: cat || undefined, favorite: recipe?.favorite ?? true, time, currentVersionId: nv.id, archived: false, order: recipe?.order ?? 0, createdAt: recipe?.createdAt ?? Date.now() };
+      ...nutrition, instructions: steps.trim() || undefined, prepMin: parseNum(prep) ?? undefined, estimated: !manual && ings.some((i) => i.foodId?.startsWith('lib-')), createdAt: Date.now() };
+    const tags = [...(recipe?.tags ?? []).filter((t) => t !== 'mug-cake'), ...(mug ? ['mug-cake'] : [])];
+    const r: Recipe = { id: rid, name: nv.name, category: mug ? 'dessert' : cat || undefined, ...(tags.length ? { tags } : {}), favorite: recipe?.favorite ?? true, time, currentVersionId: nv.id, archived: false, order: recipe?.order ?? 0, createdAt: recipe?.createdAt ?? Date.now() };
     if (await c.commit([{ store: 'recipeVersions', put: nv }, { store: 'recipes', put: r }], { toast: recipe ? `Saved ${r.name} (v${nv.version}) — past logs unchanged` : `Created ${r.name}` })) c.closeModal();
   };
   return (
@@ -323,10 +471,15 @@ export function RecipeEditor2({ recipe }: { recipe?: Recipe }) {
         <Field label="Servings it makes"><input className="inp" inputMode="decimal" aria-label="Servings it makes" value={yieldS} onChange={(e: { target: HTMLInputElement }) => setYield(e.target.value)} data-testid="rc-yield" /></Field>
         <Field label="Prep time (min)"><input className="inp" inputMode="numeric" aria-label="Prep time" value={prep} onChange={(e: { target: HTMLInputElement }) => setPrep(e.target.value)} /></Field>
       </div>
+      <Toggle checked={mug} onChange={(b) => { setMug(b); if (b) setCat('dessert'); }} label="Mug cake (can be prepped as dry-mix containers)" testid="rc-mug" />
       <p className="sect">Ingredients (whole recipe)</p>
       <ul className="list compact">{ings.map((i, n) => (
-        <li key={n} className="row-actions"><span className="grow">{i.qty != null ? <b>{i.qty} {i.unit} </b> : null}{i.name}{!i.foodId && <small className="warn"> · no nutrition</small>}</span>
+        <li key={n} className="row-actions">
+          <button type="button" className="linkbtn grow" onClick={() => { setReplaceAt(n); setView('pick'); }} aria-label={`Change ${i.name}`}>
+            {i.qty != null ? <b>{i.qty} {i.unit} </b> : null}{i.name}{!i.foodId ? <small className="warn"> · no nutrition — tap to link</small> : i.foodId.startsWith('lib-') ? <small className="muted"> · typical values</small> : <small className="ok"> · your label</small>}</button>
+          {mug && <button type="button" className={cx('chip', 'tiny', i.prep === 'dry' && 'on')} onClick={() => setIngs(ings.map((x, j) => (j === n ? { ...x, prep: x.prep === 'dry' ? 'wet' : 'dry' } : x)))} data-testid="rc-prep">{i.prep === 'dry' ? 'Dry' : 'Add fresh'}</button>}
           <IconBtn icon="x" label={`Remove ${i.name}`} onClick={() => setIngs(ings.filter((_, j) => j !== n))} /></li>))}</ul>
+      {ings.length > 0 && <p className="muted small">Tap an ingredient to swap it for one of your own foods (e.g. from a product label) — nutrition updates and stops being an estimate once every ingredient uses your labels.</p>}
       <div className="row2"><Btn small onClick={() => setView('pick')} testid="rc-add-ing"><Icon name="plus" size={18} /> Add food</Btn><Btn small kind="ghost" onClick={() => setView('line')}>Add other line</Btn></div>
       <Toggle checked={manual} onChange={setManual} label="Enter nutrition manually" />
       {manual ? (
@@ -335,7 +488,7 @@ export function RecipeEditor2({ recipe }: { recipe?: Recipe }) {
       ) : (
         <div className="macro-strip" data-testid="rc-auto"><span><b>{fmt(auto.kcal)}</b><small>kcal</small></span><span><b>{fmt(auto.protein, 1)}</b><small>protein</small></span><span><b>{fmt(auto.carbs, 1)}</b><small>carbs</small></span><span><b>{fmt(auto.fat, 1)}</b><small>fat</small></span></div>
       )}
-      {!manual && <p className="muted small">{auto.unlinked.length ? `Missing nutrition for: ${auto.unlinked.join(', ')} — totals stay unknown until those are linked or entered manually.` : ings.length ? 'Per serving, recalculated automatically from the ingredients (estimate).' : 'Add ingredients to calculate nutrition.'}</p>}
+      {!manual && <p className="muted small">{auto.unlinked.length ? `Missing nutrition for: ${auto.unlinked.join(', ')} — totals stay unknown until those are linked or entered manually.` : ings.length ? `Per serving, recalculated automatically from the ingredients${ings.some((i) => i.foodId?.startsWith('lib-')) ? ' (estimate)' : ''}.` : 'Add ingredients to calculate nutrition.'}</p>}
       <Field label="Instructions"><textarea className="inp" rows={4} aria-label="Instructions" value={steps} onChange={(e: { target: HTMLTextAreaElement }) => setSteps(e.target.value)} /></Field>
       <Btn kind="primary" block onClick={save} disabled={!name.trim() || dup} testid="rc-save">Save</Btn>
     </div>
@@ -373,37 +526,45 @@ export function PrepCenter() {
 
 function PrepSession({ from, to, prepDay }: { from: string; to: string; prepDay: string }) {
   const c = useApp();
-  const needs = prepNeeds(c.data, from, to);
+  const needs = prepNeeds(c.data, from, to, weekday(prepDay) === 0 ? addDays(prepDay, 5) : undefined);
   const [split, setSplit] = useState<Record<string, { fridge: string; freezer: string }>>({});
   if (!needs.length) return <Card title="Prep"><Empty>No planned meals in this range. Plan your week first (Eat → Plan).</Empty></Card>;
   const val = (n: typeof needs[number]) => {
     const rv = versionOf(c.data, n.recipeId);
-    const d = defaultSplit(n.dates, prepDay, (rv?.v.batchYield ?? 1) > 1);
+    const dry = isDryMix(rv?.v);
+    const d = dry ? { fridge: 0, freezer: 0 } : defaultSplit(n.dates, prepDay, (rv?.v.batchYield ?? 1) > 1);
     const s = split[n.recipeId];
-    return { fridge: s ? parseNum(s.fridge) ?? 0 : d.fridge, freezer: s ? parseNum(s.freezer) ?? 0 : d.freezer, rv };
+    return { fridge: s ? parseNum(s.fridge) ?? 0 : d.fridge, freezer: s ? parseNum(s.freezer) ?? 0 : d.freezer, rv, dry, pantry: dry ? n.servings : 0 };
   };
   const markPrepped = async (list: typeof needs) => {
     const ops: Op[] = [];
     for (const n of list) {
-      const { fridge, freezer, rv } = val(n);
-      for (const [storage, count] of [['fridge', fridge], ['freezer', freezer]] as const) if (count > 0)
-        ops.push({ store: 'inventory', put: { id: uid('inv-'), recipeId: n.recipeId, name: rv?.r.name ?? n.name, portions: count, total: count, preparedDate: c.today, storage, createdAt: Date.now(), updatedAt: Date.now() } as InventoryItem });
+      const { fridge, freezer, rv, dry, pantry } = val(n);
+      for (const [storage, count] of [['fridge', fridge], ['freezer', freezer], ['pantry', pantry]] as const) if (count > 0)
+        ops.push({ store: 'inventory', put: { id: uid('inv-'), recipeId: n.recipeId, name: dry ? `${rv?.r.name ?? n.name} — dry mix` : rv?.r.name ?? n.name, portions: count, total: count, preparedDate: c.today, storage, createdAt: Date.now(), updatedAt: Date.now() } as InventoryItem });
     }
     await c.commit(ops, { toast: `Prepped ${list.length} recipe${list.length === 1 ? '' : 's'} — nothing logged as eaten`, undo: true });
   };
   return (
     <Card title="Prep these" testid="prep-session">
       <ul className="list">{needs.map((n) => {
-        const { fridge, freezer, rv } = val(n);
+        const { fridge, freezer, rv, dry } = val(n);
         const batches = rv && rv.v.batchYield > 1 ? ` · ${+(n.servings / rv.v.batchYield).toFixed(2)} batch` : '';
+        const per = (pp: 'dry' | 'wet') => (rv?.v.ingredients ?? []).filter((i) => (i.prep ?? 'wet') === pp).map((i) => { const [u, q] = normUnit(i.unit, (i.qty ?? 0) / (rv?.v.batchYield || 1)); return i.qty != null ? `${fmtQty(q)} ${u} ${i.name.toLowerCase()}` : i.name.toLowerCase(); });
         return (
-          <li key={n.recipeId} className="prep-item">
-            <div className="row-actions"><span className="grow"><b>{n.name}</b><small> · {n.servings} portion{n.servings === 1 ? '' : 's'}{batches}</small></span>
+          <li key={n.recipeId} className="prep-item" data-testid={`prep-item-${n.recipeId}`}>
+            <div className="row-actions"><span className="grow"><b>{n.name}</b><small> · {n.servings} {dry ? `dry-mix container${n.servings === 1 ? '' : 's'}` : `portion${n.servings === 1 ? '' : 's'}`}{batches}</small></span>
               <Btn small onClick={() => markPrepped([n])} testid={`prep-${n.recipeId}`}>Prepped</Btn></div>
+            {dry ? (
+              <div className="drymix">
+                <p><b>Each container:</b> {per('dry').join(', ')}. Seal, label with the name and date, store in the pantry.</p>
+                <p><b>Add before microwaving:</b> {per('wet').join(', ') || 'nothing — just add liquid as directed'}.</p>
+              </div>
+            ) : (
             <div className="grid2">
               <Field label="Fridge"><input className="inp" inputMode="numeric" aria-label={`${n.name} fridge portions`} value={split[n.recipeId]?.fridge ?? String(fridge)} onChange={(e: { target: HTMLInputElement }) => setSplit({ ...split, [n.recipeId]: { fridge: e.target.value, freezer: split[n.recipeId]?.freezer ?? String(freezer) } })} /></Field>
               <Field label="Freezer"><input className="inp" inputMode="numeric" aria-label={`${n.name} freezer portions`} value={split[n.recipeId]?.freezer ?? String(freezer)} onChange={(e: { target: HTMLInputElement }) => setSplit({ ...split, [n.recipeId]: { fridge: split[n.recipeId]?.fridge ?? String(fridge), freezer: e.target.value } })} /></Field>
-            </div>
+            </div>)}
           </li>
         );
       })}</ul>
@@ -413,22 +574,36 @@ function PrepSession({ from, to, prepDay }: { from: string; to: string; prepDay:
   );
 }
 
+/** Rebuild the generated part of the grocery list: planned meals in the range + recipes added by hand.
+ *  Hand-typed items stay; "bought"/"have it" ticks carry over by item name. */
+export function groceryOps(d: AppData, range?: { from: string; to: string }): Op[] {
+  const p = d.profile[0];
+  const r = range ?? p?.groceryRange ?? (() => { const w = prepWindow(localDate(Date.now(), p?.timezone)); return { from: w.from, to: w.to }; })();
+  const lines = groceryFor(d, r.from, r.to, p?.groceryExtras ?? []);
+  const ops: Op[] = d.shopping.filter((s) => !s.manual).map((s) => ({ store: 'shopping' as const, del: s.id }));
+  const key = (t: string) => t.split(' — ')[0];
+  const owned = new Set(d.shopping.filter((s) => s.owned).map((s) => key(s.text)));
+  const bought = new Set(d.shopping.filter((s) => s.checked).map((s) => key(s.text)));
+  lines.forEach((l, i) => ops.push({ store: 'shopping', put: { id: uid('sh-'), text: l.text, aisle: l.aisle, manual: false, checked: bought.has(key(l.text)), owned: owned.has(key(l.text)), createdAt: Date.now() + i } }));
+  return ops;
+}
+
 function GroceryList({ from, to }: { from: string; to: string }) {
   const c = useApp();
   const [manual, setManual] = useState('');
   const items = [...c.data.shopping].sort((a, b) => a.createdAt - b.createdAt);
   const build = async () => {
-    const lines = groceryFor(c.data, from, to);
-    const ops: Op[] = c.data.shopping.filter((s) => !s.manual).map((s) => ({ store: 'shopping' as const, del: s.id }));
-    const owned = new Set(c.data.shopping.filter((s) => s.owned).map((s) => s.text.split(' — ')[0]));
-    lines.forEach((l, i) => ops.push({ store: 'shopping', put: { id: uid('sh-'), text: l.text, aisle: l.aisle, manual: false, checked: false, owned: owned.has(l.text.split(' — ')[0]), createdAt: Date.now() + i } }));
-    await c.commit(ops, { toast: `Grocery list: ${lines.length} items`, undo: true });
+    const ops = groceryOps(c.data, { from, to });
+    ops.push({ store: 'profile', put: { ...c.profile, groceryRange: { from, to }, updatedAt: Date.now() } });
+    await c.commit(ops, { toast: `Grocery list: ${ops.filter((o) => 'put' in o && o.store === 'shopping').length} items`, undo: true });
   };
+  const extras = (c.profile.groceryExtras ?? []).map((x) => versionOf(c.data, x.recipeId)?.r.name).filter(Boolean);
   const aisles = [...new Set(items.map((s) => s.aisle ?? 'Other'))].sort((a, b) => AISLE_ORDER.indexOf(a) - AISLE_ORDER.indexOf(b));
   const text = aisles.map((a) => `${a}\n${items.filter((s) => (s.aisle ?? 'Other') === a && !s.owned).map((s) => `${s.checked ? '[x]' : '[ ]'} ${s.text}`).join('\n')}`).filter((x) => x.includes('[')).join('\n\n');
   return (
     <Card title="Grocery list" action={items.length ? <Btn small onClick={async () => c.toast({ text: (await copyText(text)) ? 'List copied' : 'Copy failed' })} testid="grocery-copy"><Icon name="copy" size={18} /> Copy</Btn> : null} testid="grocery">
       <Btn kind="primary" block onClick={build} testid="grocery-build">Build from plan ({fmtDate(from)}–{fmtDate(to)})</Btn>
+      {extras.length > 0 && <p className="muted small" data-testid="grocery-extras">Also includes: {extras.join(', ')}.</p>}
       {!items.length ? <Empty>No items yet.</Empty> : aisles.map((a) => (
         <div key={a}><p className="sect">{a}</p>
           <ul className="list">{items.filter((s) => (s.aisle ?? 'Other') === a).map((s) => (
@@ -442,7 +617,7 @@ function GroceryList({ from, to }: { from: string; to: string }) {
         <input className="inp" placeholder="Add item" aria-label="Add grocery item" value={manual} onChange={(e: { target: HTMLInputElement }) => setManual(e.target.value)} />
         <Btn type="submit">Add</Btn>
       </form>
-      {items.length > 0 && <Btn small kind="ghost" onClick={() => { if (confirm(`Clear all ${items.length} items?`)) c.commit(items.map((s) => ({ store: 'shopping' as const, del: s.id })), { toast: 'List cleared', undo: true }); }}>Clear list</Btn>}
+      {items.length > 0 && <Btn small kind="ghost" onClick={() => { if (confirm(`Clear all ${items.length} items?`)) c.commit([...items.map((s) => ({ store: 'shopping' as const, del: s.id })), { store: 'profile', put: { ...c.profile, groceryExtras: [], updatedAt: Date.now() } }], { toast: 'List cleared', undo: true }); }}>Clear list</Btn>}
       <p className="muted small">Quantities are whole-recipe amounts for the planned servings; weights come from typical values.</p>
     </Card>
   );
@@ -456,7 +631,7 @@ function Inventory() {
     <Card title="Prepped inventory" testid="inventory">
       {!inv.length ? <Empty>Nothing prepped right now.</Empty> : <ul className="list">{inv.map((i) => (
         <li key={i.id} className="row-actions">
-          <span className="grow"><b>{i.name}</b><small> · {i.storage === 'fridge' ? 'Fridge' : 'Freezer'} · prepped {fmtDate(i.preparedDate)}</small></span>
+          <span className="grow"><b>{i.name}</b><small> · {i.storage === 'fridge' ? 'Fridge' : i.storage === 'freezer' ? 'Freezer' : 'Pantry'} · prepped {fmtDate(i.preparedDate)}</small></span>
           <IconBtn icon="minus" label={`One less ${i.name}`} onClick={() => set(i, { portions: Math.max(0, i.portions - 1) })} />
           <b data-testid={`inv-${i.recipeId}-${i.storage}`}>{+i.portions.toFixed(2)}</b>
           <IconBtn icon="plus" label={`One more ${i.name}`} onClick={() => set(i, { portions: i.portions + 1, total: i.total + 1 })} />

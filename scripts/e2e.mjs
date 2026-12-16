@@ -648,9 +648,9 @@ try {
     await tab(pu, 'eat'); await pu.locator('[data-testid^=fav-]').first().click(); await pu.waitForTimeout(200);
     await pu.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => {
       const db = r.result; const tx = db.transaction(['meta', 'recipes', 'recipeVersions', 'plan', 'profile'], 'readwrite');
-      tx.objectStore('meta').delete('planPack1');
+      tx.objectStore('meta').delete('planPack1'); tx.objectStore('meta').delete('mugPack1');
       tx.objectStore('plan').clear();
-      for (const st of ['recipes', 'recipeVersions']) { const q = tx.objectStore(st).getAll(); q.onsuccess = () => { for (const x of q.result) if (/^r[cv]-(p|d)-/.test(x.id) || /^rc-(p|d)-/.test(x.recipeId ?? '')) tx.objectStore(st).delete(x.id); }; }
+      for (const st of ['recipes', 'recipeVersions']) { const q = tx.objectStore(st).getAll(); q.onsuccess = () => { for (const x of q.result) if (/^rc-(p|d|m)-/.test(x.id) || /^rc-(p|d|m)-/.test(x.recipeId ?? '')) tx.objectStore(st).delete(x.id); }; }
       const pq = tx.objectStore('profile').getAll(); pq.onsuccess = () => { const p = pq.result[0]; p.name = 'Patrick'; delete p.mealTemplate; tx.objectStore('profile').put(p); };
       tx.oncomplete = () => { db.close(); res(); }; }; }));
     const before = await dump(pu);
@@ -659,10 +659,97 @@ try {
     check('Upgrade keeps every existing meal, workout, goal and food', after.meals.length === before.meals.length && after.sessions.length === before.sessions.length && after.sets.length === before.sets.length && after.goals.length === before.goals.length && after.foods.length === before.foods.length,
       `meals ${before.meals.length}→${after.meals.length}`);
     check('Upgrade adds the plan recipes without duplicating existing ones', after.recipes.filter((r) => r.id === 'rc-p-lemon-chicken').length === 1 && new Set(after.recipes.map((r) => r.name.toLowerCase())).size === after.recipes.length);
+    check('Upgrade adds the mug cakes', after.recipes.filter((r) => /^rc-m-/.test(r.id) && !r.archived).length === 5);
     check('Upgrade turns on the meal plan for this week', after.plan.filter((p) => p.date >= MONDAY && p.date <= addDays(MONDAY, 6)).length === 42 && !!after.profile[0].mealTemplate);
     check('Planned meals show on Today without being logged', await pu.locator('[data-testid=today-meals]').count() === 1 && after.meals.length === before.meals.length);
     check('No runtime errors after upgrade', pu.errors.length === 0, pu.errors.slice(0, 2).join(' | '));
     await cu.close();
+  }
+
+  /* ---------- 8j. Mug cakes ---------- */
+  {
+    const { ctx: cm, page: pm } = await newPage();
+    await openApp(pm);
+    await tab(pm, 'eat'); await pm.click('[data-testid=eat-seg] >> text=Plan'); await pm.click('[data-testid=plan-load]'); await pm.waitForTimeout(300);
+    let dm = await dump(pm);
+    const planCount = dm.plan.length;
+    check('Mug cakes are in the recipe library', ['rc-m-lava', 'rc-m-cookie', 'rc-m-banana', 'rc-m-birthday', 'rc-m-cinnamon'].every((id) => dm.recipes.some((r) => r.id === id && !r.archived && r.category === 'dessert' && r.tags?.includes('mug-cake'))));
+    check('Loading the plan keeps cookie dough on weeknights until you switch', dm.plan.filter((p) => p.slot === 'Dessert' && /^rc-m-/.test(p.recipeId)).length === 0);
+    // switch weeknights to mug cakes: replaced, never added
+    await pm.click('[data-testid=dessert-seg] >> text=Mug cakes'); await pm.waitForTimeout(300);
+    dm = await dump(pm);
+    const wdOf = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
+    const future = dm.plan.filter((p) => p.slot === 'Dessert' && p.date >= TODAY && wdOf(p.date) >= 1 && wdOf(p.date) <= 5);
+    const MUG = ['rc-m-lava', 'rc-m-cookie', 'rc-m-banana', 'rc-m-birthday', 'rc-m-cinnamon'];
+    check('Switching to mug cakes replaces weeknight desserts (no double-counting)', dm.plan.length === planCount && future.length > 0 && future.every((p) => p.recipeId === MUG[wdOf(p.date) - 1]) && dm.plan.filter((p) => p.date === TODAY && p.slot === 'Dessert').length <= 1);
+    check('Weekend desserts are untouched', dm.plan.filter((p) => p.slot === 'Dessert' && (wdOf(p.date) === 0 || wdOf(p.date) === 6)).every((p) => !/^rc-m-/.test(p.recipeId)));
+    // library: filter + sort
+    await pm.click('[data-testid=eat-seg] >> text=Recipes'); await pm.click('[data-testid=cat-mug]');
+    check('Mug cakes filter shows the five recipes', await pm.locator('[data-testid^=recipe-rc-m-]').count() === 5 && await pm.locator('[data-testid^=recipe-rc-d-]').count() === 0);
+    check('Dessert picks fit the calories left today', await pm.locator('[data-testid=dessert-picks]').count() === 1);
+    await pm.selectOption('[data-testid=recipe-sort]', 'protein');
+    const firstId = await pm.locator('[data-testid^=recipe-rc-m-]').first().getAttribute('data-testid');
+    check('Sorting by protein puts the lava cake first', firstId === 'recipe-rc-m-lava', firstId);
+    await pm.screenshot({ path: `${SHOTS}/18-mugcakes.png`, fullPage: true });
+    // detail + cook mode + timer
+    await pm.click('[data-testid=recipe-rc-m-lava]');
+    check('Recipe card shows macros, estimate label and safety note', /kcal/.test(await text(pm, '[data-testid=recipe-detail]')) && /estimated/.test(await text(pm, '[data-testid=recipe-detail]')) && await pm.locator('[data-testid=mug-safety]').count() === 1);
+    await pm.locator('[data-testid=recipe-ings] input[type=checkbox]').first().check();
+    check('Ingredient checkboxes work', await pm.locator('[data-testid=recipe-ings] .strike').count() === 1);
+    await pm.screenshot({ path: `${SHOTS}/19-mug-detail.png`, fullPage: true });
+    await pm.click('[data-testid=detail-cook]');
+    check('Cook mode starts with the ingredient checklist', await pm.locator('[data-testid=cook-ing]').count() === 8);
+    let sawTimer = false;
+    for (let k = 0; k < 6 && !sawTimer; k++) { await pm.click('[data-testid=cook-next]'); sawTimer = await pm.locator('[data-testid=micro-timer]').count() === 1; }
+    check('A microwave timer appears on the microwave step', sawTimer && (await text(pm, '[data-testid=micro-left]')) === '1:00');
+    await pm.click('[data-testid=micro-start]'); await pm.waitForTimeout(1300);
+    const left1 = await text(pm, '[data-testid=micro-left]');
+    await pm.click('[data-testid=micro-15]'); await pm.waitForTimeout(300);
+    const left2 = await text(pm, '[data-testid=micro-left]');
+    check('Timer counts down and +15s adds time', /^0:5[89]$/.test(left1) && /^1:1[2-4]$/.test(left2), `${left1} → ${left2}`);
+    await pm.screenshot({ path: `${SHOTS}/20-cook.png` });
+    await pm.click('[data-testid=sheet-close]');
+    // prep dry-mix containers
+    await pm.click('[data-testid=eat-seg] >> text=Prep'); await pm.click('[data-testid=prep-range] >> text=This week'); await pm.waitForTimeout(150);
+    const mugToday = future.find((p) => p.date === TODAY);
+    if (mugToday) {
+      const sel = `[data-testid=prep-item-${mugToday.recipeId}]`;
+      const t = await text(pm, sel);
+      check('Prep shows dry-mix container and "add before microwaving" instructions', /Each container:/.test(t) && /Add before microwaving:.*egg/i.test(t), t.slice(0, 160));
+      await pm.click(`[data-testid=prep-${mugToday.recipeId}]`); await pm.waitForTimeout(250);
+      dm = await dump(pm);
+      const inv = dm.inventory.find((i) => i.recipeId === mugToday.recipeId);
+      check('Dry-mix containers go to the pantry and nothing is logged', inv?.storage === 'pantry' && /dry mix/.test(inv.name) && !dm.meals.some((m) => m.recipeId === mugToday.recipeId));
+      await tab(pm, 'today');
+      await pm.click('[data-testid=planned-Dessert] [data-testid=plan-check]'); await pm.waitForTimeout(250);
+      dm = await dump(pm);
+      const inv2 = dm.inventory.find((i) => i.recipeId === mugToday.recipeId);
+      check('Eating a mug cake logs it once and uses a dry-mix container', dm.meals.filter((m) => m.recipeId === mugToday.recipeId && m.date === TODAY).length === 1 && inv2.portions === inv.portions - 1);
+      await tab(pm, 'eat');
+    }
+    // grocery: add a recipe's ingredients
+    await pm.click('[data-testid=eat-seg] >> text=Recipes'); await pm.click('[data-testid=recipe-rc-m-cinnamon]'); await pm.click('[data-testid=detail-grocery]'); await pm.waitForTimeout(250);
+    dm = await dump(pm);
+    check('Add to grocery list adds that recipe\'s ingredients', dm.shopping.some((x) => /Plant butter/.test(x.text)) && (dm.profile[0].groceryExtras ?? []).some((x) => x.recipeId === 'rc-m-cinnamon'));
+    await pm.click('[data-testid=sheet-close]');
+    // custom mug cake
+    await pm.click('[data-testid=cat-mug]'); await pm.click('[data-testid=new-recipe]');
+    await pm.fill('[data-testid=rc-name]', 'Pumpkin spice mug cake');
+    await pm.click('[data-testid=rc-add-ing]'); await pm.fill('[data-testid=food-search]', 'oat flour'); await pm.click('[data-testid=food-lib-oat-flour]');
+    await pm.click('[data-testid=food-add]');
+    await pm.waitForTimeout(150);
+    check('New mug cake: added ingredients default to the dry mix', await pm.locator('[data-testid=rc-prep]').first().innerText() === 'Dry');
+    await pm.click('[data-testid=rc-save]'); await pm.waitForTimeout(250);
+    dm = await dump(pm);
+    const mine = dm.recipes.find((r) => r.name === 'Pumpkin spice mug cake');
+    check('Custom mug cakes save into the Mug cakes category', !!mine && mine.category === 'dessert' && mine.tags?.includes('mug-cake'));
+    // switch back
+    await pm.click('[data-testid=eat-seg] >> text=Plan'); await pm.click('[data-testid=dessert-seg] >> text=Cookie dough'); await pm.waitForTimeout(250);
+    dm = await dump(pm);
+    check('Switching back restores cookie dough without adding meals', dm.plan.length === planCount && dm.plan.filter((p) => p.slot === 'Dessert' && p.date > TODAY && /^rc-m-/.test(p.recipeId)).length === 0);
+    check('No horizontal scrolling on mug-cake screens', await noHScroll(pm));
+    check('No runtime errors in mug-cake flows', pm.errors.length === 0, pm.errors.slice(0, 2).join(' | '));
+    await cm.close();
   }
 
   /* ---------- 9. Tabs, layout, dead buttons ---------- */

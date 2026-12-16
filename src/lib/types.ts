@@ -34,6 +34,10 @@ export interface Profile {
   reminders: { backup: boolean; measure: boolean; prep: boolean; review: boolean };
   sex?: 'male' | 'female' | null;
   mealTemplate?: MealTemplate | null;
+  /** Recipes added to the grocery list by hand (combined with the plan when the list is built). */
+  groceryExtras?: { recipeId: string; servings: number }[];
+  /** Date range the grocery list was last built for. */
+  groceryRange?: { from: string; to: string } | null;
   goalType?: 'gain' | 'lose' | 'maintain';
   updatedAt: number;
 }
@@ -165,7 +169,8 @@ export interface Symptom {
   createdAt: number;
 }
 
-export interface Ingredient { name: string; qty: number | null; unit: string; foodId?: string; grams?: number }
+/** prep 'dry' = goes in a pre-made dry-mix container; 'wet' = added right before cooking. */
+export interface Ingredient { name: string; qty: number | null; unit: string; foodId?: string; grams?: number; prep?: 'dry' | 'wet' }
 
 export type RecipeCategory = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'shake' | 'dessert';
 
@@ -173,6 +178,8 @@ export interface Recipe {
   id: string;
   name: string;
   category?: RecipeCategory;
+  /** Sub-type within a category, e.g. 'mug-cake' within desserts. */
+  tags?: string[];
   favorite: boolean;
   time: string;
   currentVersionId: string;
@@ -315,7 +322,7 @@ export interface InventoryItem {
   portions: number; // remaining
   total: number;
   preparedDate: ISODate;
-  storage: 'fridge' | 'freezer';
+  storage: 'fridge' | 'freezer' | 'pantry'; // pantry = dry-mix containers
   createdAt: number;
   updatedAt: number;
 }

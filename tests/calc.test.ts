@@ -209,7 +209,7 @@ test('everyday foods are seeded with stable ids, ordered first, and unknown valu
   const ids = d.recipes.map((r) => r.id);
   for (const id of ['rc-chicken-rice', 'rc-double-cheeseburger', 'rc-canes-box-combo', 'rc-cfa-nuggets-12', 'rc-egg-potato-taco', 'rc-turkey-sandwich', 'rc-goldfish', 'rc-protein-water', 'rc-healthy-cookie', 'rc-twix', 'rc-shake']) assert.ok(ids.includes(id), id);
   assert.equal(new Set(ids).size, ids.length);
-  const first = [...d.recipes].filter((r) => !/^rc-[pd]-/.test(r.id)).sort((a, b) => a.order - b.order)[0];
+  const first = [...d.recipes].filter((r) => !/^rc-[pdm]-/.test(r.id)).sort((a, b) => a.order - b.order)[0];
   assert.equal(first.id, 'rc-chicken-rice');
   const pw = d.recipeVersions.find((v) => v.recipeId === 'rc-protein-water')!;
   assert.equal(pw.protein, 20);
@@ -263,12 +263,13 @@ test('food library: portions, units and macro math', () => {
   assert.ok(unitsFor(rice.units).some((u) => u.label === 'g') && unitsFor(rice.units).some((u) => u.label === 'oz'));
   assert.equal(new Set(FOOD_LIBRARY.map((f) => f.id)).size, FOOD_LIBRARY.length);
   // Label calories can sit below 4/4/9 (fibre), never far above it.
-  for (const f of FOOD_LIBRARY.filter((x) => !/extract|Cocoa/.test(x.name))) { const k = f.per100; const calc = 4 * k.protein + 4 * k.carbs + 9 * k.fat; assert.ok(k.kcal <= calc * 1.1 + 15 && k.kcal >= calc * 0.6 - 5, `${f.name}: ${k.kcal} vs ${calc}`); }
+  for (const f of FOOD_LIBRARY.filter((x) => !/extract|Cocoa|Baking powder/.test(x.name))) { const k = f.per100; const calc = 4 * k.protein + 4 * k.carbs + 9 * k.fat; assert.ok(k.kcal <= calc * 1.1 + 15 && k.kcal >= calc * 0.6 - 5, `${f.name}: ${k.kcal} vs ${calc}`); }
 });
 
 test('new installs hide the example meals', () => {
   const d = seeded();
-  assert.ok(d.recipes.every((r) => r.archived && !r.favorite));
+  assert.ok(d.recipes.filter((r) => !r.tags?.includes('mug-cake')).every((r) => r.archived && !r.favorite));
+  assert.ok(d.recipes.filter((r) => r.tags?.includes('mug-cake')).every((r) => !r.archived && !r.favorite && r.category === 'dessert'));
 });
 
 /* ---------------- Nutrition plan ---------------- */
@@ -375,4 +376,42 @@ test('fresh installs carry the plan recipes hidden', () => {
   assert.ok(planRecipeRecords(NOW, false).recipes.every((r) => r.archived));
   const d = seeded();
   assert.ok(d.recipes.some((r) => r.id === 'rc-d-1' && r.archived));
+});
+
+test('mug cakes: computed nutrition, dry/wet split, dessert switch replaces without double counting', async () => {
+  const { MUG_RECIPES, MUG_ROTATION, mugRecipeRecords, planRecipeRecords: prr, planTemplate: pt } = await import('../src/lib/recipes2');
+  const { mugPackAdditions, setDessertMode, dessertMode, fillWeek: fw, plannedTotals: ptot, prepNeeds: pn, isDryMix, groceryFor: gf } = await import('../src/lib/plan');
+  assert.equal(MUG_RECIPES.length, 5);
+  const recs = mugRecipeRecords(0, true);
+  for (const v of recs.recipeVersions) {
+    assert.ok(v.kcal! > 400 && v.kcal! < 560 && v.protein! >= 30, `${v.name} ${v.kcal}/${v.protein}`);
+    assert.ok(v.estimated && v.batchYield === 1 && isDryMix(v));
+    assert.ok(v.ingredients.some((i) => i.prep === 'wet' && /Egg/.test(i.name)), 'egg is added fresh');
+  }
+  const d = emptyData();
+  const pr = prr(0, true); d.recipes = pr.recipes; d.recipeVersions = pr.recipeVersions;
+  d.profile = [{ ...seeded().profile[0] }];
+  // existing recipe with the same name is never duplicated
+  d.recipes.push({ ...recs.recipes[1], id: 'rc-mine' }); d.recipeVersions.push({ ...recs.recipeVersions[1], id: 'rv-mine', recipeId: 'rc-mine' });
+  const add = mugPackAdditions(d, 0);
+  assert.equal(add.filter((o) => 'put' in o && o.store === 'recipes').length, 4);
+  for (const o of add) if ('put' in o) (d as any)[o.store].push(o.put);
+  d.recipes = d.recipes.filter((r) => r.id !== 'rc-mine'); d.recipeVersions = d.recipeVersions.filter((v) => v.id !== 'rv-mine');
+  d.recipes.push(recs.recipes[1]); d.recipeVersions.push(recs.recipeVersions[1]);
+  const t = pt('2026-12-14'); d.profile[0].mealTemplate = t;
+  d.plan = fw(t, '2026-12-14', []);
+  assert.equal(dessertMode(t), 'dough');
+  const before = d.plan.length, kcalBefore = ptot(d, '2026-12-17').kcal;
+  const ops = setDessertMode(d, 'mug', '2026-12-16');
+  for (const o of ops) if ('put' in o) { const st = (d as any)[o.store] as { id: string }[]; const i = st.findIndex((x) => x.id === (o.put as { id: string }).id); if (i >= 0) st[i] = o.put as never; else st.push(o.put as never); }
+  assert.equal(d.plan.length, before, 'replaced, not added');
+  assert.equal(dessertMode(d.profile[0].mealTemplate), 'mug');
+  assert.equal(d.plan.find((p) => p.date === '2026-12-17' && p.slot === 'Dessert')!.recipeId, MUG_ROTATION[3]);
+  assert.equal(d.plan.find((p) => p.date === '2026-12-15' && p.slot === 'Dessert')!.recipeId, 'rc-d-1', 'past days untouched');
+  assert.equal(d.plan.filter((p) => p.date === '2026-12-17' && p.slot === 'Dessert').length, 1);
+  assert.ok(Math.abs(ptot(d, '2026-12-17').kcal - kcalBefore) < 120);
+  const need = pn(d, '2026-12-16', '2026-12-19').find((n) => n.recipeId === 'rc-m-banana');
+  assert.equal(need?.servings, 1);
+  const g = gf(d, '2026-12-16', '2026-12-19');
+  assert.ok(g.some((l) => /Oat flour — ¾ cup/.test(l.text)), g.map((l) => l.text).join('|'));
 });

@@ -46,7 +46,7 @@ export function Onboarding() {
   const chooseTpl = (x: ProgramTemplate) => { setTpl(x); setWeek(JSON.parse(JSON.stringify(x.days))); setLiftDays(Object.values(x.days).filter((d) => d.type === 'lift').length); };
 
   // Foods
-  const recipes = [...c.data.recipes].filter((r) => !r.archived).sort((a, b) => a.order - b.order);
+  const recipes = [...c.data.recipes].filter((r) => !r.archived && !r.tags?.includes('mug-cake')).sort((a, b) => a.order - b.order);
   const [libPicks, setLibPicks] = useState<Record<string, boolean>>({});
   const [foods, setFoods] = useState<Record<string, boolean>>(() => Object.fromEntries(recipes.map((r) => [r.id, fresh ? false : r.favorite && !r.archived])));
   const [customFoods, setCustomFoods] = useState<{ name: string; kcal: number; protein: number | null }[]>([]);

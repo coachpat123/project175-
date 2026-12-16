@@ -34,7 +34,7 @@ export function nutritionFromIngredients(ings: Ingredient[], servings: number, l
   return { kcal: t.kcal / s, protein: t.protein / s, carbs: t.carbs / s, fat: t.fat / s, linked, unlinked };
 }
 
-interface Def { id: string; name: string; category: RecipeCategory; time: string; yield: number; prepMin: number; ings: Ingredient[]; steps: string }
+interface Def { id: string; name: string; category: RecipeCategory; time: string; yield: number; prepMin: number; ings: Ingredient[]; steps: string; tags?: string[] }
 
 const cookieBase = (o: { protein?: 'vanilla' | 'choc'; nut?: 'pb' | 'cashew'; extraPb?: boolean; mixIn?: Ingredient[]; milkCup?: number; extra?: Ingredient[] } = {}): Ingredient[] => [
   ing(o.protein === 'choc' ? 'plant-protein-choc' : 'plant-protein-vanilla', 5, 'scoop'),
@@ -92,18 +92,56 @@ export const PLAN_RECIPES: Def[] = [
     steps: '1. Stir everything together in a jar.\n2. Refrigerate overnight (at least 6 hours).' },
 ];
 
-export const DESSERT_ROTATION = ['rc-d-1', 'rc-d-2', 'rc-d-3', 'rc-d-4', 'rc-d-5', 'rc-d-6'];
+/* ---------- High-protein mug cakes (single-serving, dairy-free) ---------- */
+const dry = (i: Ingredient): Ingredient => ({ ...i, prep: 'dry' });
+const wet = (i: Ingredient): Ingredient => ({ ...i, prep: 'wet' });
+const egg = () => wet(ing('egg', 1, 'large egg'));
+const oatFlour = () => dry(ing('oat-flour', 1, '¼ cup'));
+const bp = () => dry(ing('baking-powder', 0.25, 'tsp'));
+const milk = (cup: number) => wet(ing('oat-milk', cup, 'cup', +(240 * cup).toFixed(1)));
+const cook = (first: string) => `${first}
+Microwave in a large mug (leave room to rise) for 60–90 seconds.
+Keep going in 15-second bursts until the center is set and springy — no wet batter (165°F if you have a thermometer).
+Let it stand covered for 2 minutes before eating.`;
+export const MUG_SAFETY = 'Use a large microwave-safe mug with room to rise. Wattage varies, so go by doneness: cook egg batter all the way through (165°F) and let it stand covered 2 minutes. Never eat the raw batter.';
 
-/** Recipe + version records for the plan pack. Existing recipes are never overwritten. */
-export function planRecipeRecords(now: number, visible: boolean): { recipes: Recipe[]; recipeVersions: RecipeVersion[] } {
+export const MUG_RECIPES: Def[] = [
+  { id: 'rc-m-lava', name: 'Chocolate PB lava mug cake', category: 'dessert', tags: ['mug-cake'], time: '21:30', yield: 1, prepMin: 3,
+    ings: [dry(ing('plant-protein-choc', 1, 'scoop')), oatFlour(), dry(ing('cocoa', 1, 'tbsp')), bp(), dry(ing('choc-chips-df', 1, 'tbsp')), egg(), milk(1 / 3), wet(ing('peanut-butter', 1, 'tbsp', 16))],
+    steps: cook('Mix everything except the peanut butter in a large mug.\nDrop the peanut butter into the center — don’t stir it in.') },
+  { id: 'rc-m-cookie', name: 'Chocolate chip cookie mug cake', category: 'dessert', tags: ['mug-cake'], time: '21:30', yield: 1, prepMin: 3,
+    ings: [dry(ing('plant-protein-vanilla', 1, 'scoop')), oatFlour(), dry(ing('brown-sugar', 1, 'tbsp')), bp(), dry(ing('choc-chips-df', 1, 'tbsp')), egg(), milk(0.25), wet(ing('vanilla-extract', 0.5, 'tsp'))],
+    steps: cook('Mix everything except the chocolate chips in a large mug.\nSprinkle the chocolate chips on top.') },
+  { id: 'rc-m-banana', name: 'Banana bread mug cake', category: 'dessert', tags: ['mug-cake'], time: '21:30', yield: 1, prepMin: 4,
+    ings: [dry(ing('plant-protein-vanilla', 1, 'scoop')), oatFlour(), dry(ing('cinnamon', 0.5, 'tsp')), bp(), wet(ing('banana', 1, 'medium')), egg(), wet(ing('maple-syrup', 1, 'tbsp')), milk(2 / 16)],
+    steps: `Mash the banana in a large mug.\nMix in everything else (about 2 tbsp oat milk — just a splash).\nMicrowave for 90–120 seconds.\nKeep going in 15-second bursts until the center is set and springy — no wet batter (165°F if you have a thermometer).\nLet it stand covered for 2 minutes before eating.` },
+  { id: 'rc-m-birthday', name: 'Birthday cake mug cake', category: 'dessert', tags: ['mug-cake'], time: '21:30', yield: 1, prepMin: 3,
+    ings: [dry(ing('plant-protein-vanilla', 1, 'scoop')), oatFlour(), bp(), dry(ing('sprinkles', 1, 'tbsp')), egg(), milk(1 / 3), wet(ing('maple-syrup', 1, 'tbsp')), wet(ing('vanilla-extract', 0.5, 'tsp'))],
+    steps: cook('Mix everything in a large mug, saving a pinch of sprinkles.\nScatter the saved sprinkles on top.') },
+  { id: 'rc-m-cinnamon', name: 'Cinnamon roll mug cake', category: 'dessert', tags: ['mug-cake'], time: '21:30', yield: 1, prepMin: 4,
+    ings: [dry(ing('plant-protein-vanilla', 1, 'scoop')), oatFlour(), bp(), dry(ing('brown-sugar', 1, 'tbsp')), dry(ing('cinnamon', 1, 'tsp')), egg(), milk(1 / 3), wet(ing('butter-df', 1, 'tbsp'))],
+    steps: cook('Mix protein, oat flour, baking powder, egg and oat milk in a large mug.\nMelt the butter and stir in the brown sugar and cinnamon.\nSwirl the cinnamon mixture through the batter.') },
+];
+/** Default weeknight mug cakes, Monday → Friday. */
+export const MUG_ROTATION = ['rc-m-lava', 'rc-m-cookie', 'rc-m-banana', 'rc-m-birthday', 'rc-m-cinnamon'];
+
+function records(defs: Def[], now: number, visible: boolean, orderBase: number) {
   const recipes: Recipe[] = []; const recipeVersions: RecipeVersion[] = [];
-  PLAN_RECIPES.forEach((d, i) => {
+  defs.forEach((d, i) => {
     const n = nutritionFromIngredients(d.ings, d.yield);
-    recipes.push({ id: d.id, name: d.name, category: d.category, favorite: visible && d.category !== 'dessert', time: d.time, currentVersionId: `${d.id}-v1`, archived: !visible, order: -400 + i, createdAt: now });
+    recipes.push({ id: d.id, name: d.name, category: d.category, ...(d.tags ? { tags: d.tags } : {}), favorite: visible && d.category !== 'dessert', time: d.time, currentVersionId: `${d.id}-v1`, archived: !visible, order: orderBase + i, createdAt: now });
     recipeVersions.push({ id: `${d.id}-v1`, recipeId: d.id, version: 1, name: d.name, ingredients: d.ings, batchYield: d.yield, portionGrams: null,
       kcal: n.kcal, protein: n.protein, carbs: n.carbs, fat: n.fat, instructions: d.steps, prepMin: d.prepMin, estimated: true, createdAt: now });
   });
   return { recipes, recipeVersions };
+}
+export function mugRecipeRecords(now: number, visible: boolean) { return records(MUG_RECIPES, now, visible, -300); }
+
+export const DESSERT_ROTATION = ['rc-d-1', 'rc-d-2', 'rc-d-3', 'rc-d-4', 'rc-d-5', 'rc-d-6'];
+
+/** Recipe + version records for the plan pack. Existing recipes are never overwritten. */
+export function planRecipeRecords(now: number, visible: boolean): { recipes: Recipe[]; recipeVersions: RecipeVersion[] } {
+  return records(PLAN_RECIPES, now, visible, -400);
 }
 
 /** Patrick's weekly template: Mon–Wed lemon chicken + taco beef, Thu–Sun garlic chicken + burger bowl (matches Sunday/Wednesday prep). */

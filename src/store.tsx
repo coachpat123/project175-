@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useCal
 import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from './lib/db';
 import { getSession, syncNow, queueRestore, resumeTracking, type Session } from './lib/sync';
 import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises } from './lib/seed';
-import { planPackAdditions, planPackActivate, CATEGORY_BY_ID } from './lib/plan';
+import { planPackAdditions, planPackActivate, mugPackAdditions, CATEGORY_BY_ID } from './lib/plan';
 import type { Recipe } from './lib/types';
 import { keyOf, type AppData, type StoreName, type Profile, type Goal, type ISODate } from './lib/types';
 import { localDate, lateNightChoice } from './lib/dates';
@@ -88,6 +88,7 @@ export async function bootData(): Promise<AppData> {
     for (const [key] of FOOD_BATCHES) ops.push({ store: 'meta', put: { key, value: now } });
     ops.push({ store: 'meta', put: { key: 'onboarding', value: 'pending' } });
     ops.push({ store: 'meta', put: { key: 'planPack1', value: now } });
+    ops.push({ store: 'meta', put: { key: 'mugPack1', value: now } });
     await write(ops);
     data = await loadAll();
   } else if (!data.meta.some((m) => m.key === 'onboarding')) {
@@ -105,6 +106,12 @@ export async function bootData(): Promise<AppData> {
     ops = mine ? planPackActivate(data, localDate(now, data.profile[0]?.timezone), now) as Op[] : [];
     ops.push({ store: 'meta', put: { key: 'planPack1', value: now } });
     await write(ops);
+    data = await loadAll();
+  }
+  // Mug cakes: add the recipes once (never overwriting, never changing the plan).
+  if (!data.meta.some((m) => m.key === 'mugPack1')) {
+    const now = Date.now();
+    await write([...mugPackAdditions(data, now), { store: 'meta', put: { key: 'mugPack1', value: now } }] as Op[]);
     data = await loadAll();
   }
   // Add any library exercises this device doesn't have yet (never touches existing ones).

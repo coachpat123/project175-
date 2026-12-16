@@ -345,3 +345,22 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .kbar i { width: 100%; background: var(--line); border-radius: 4px 4px 0 0; } .kbar i.ok { background: var(--ac); }
 .kbar em { position: absolute; left: -2px; right: -2px; height: 2px; background: var(--warn); opacity: .8; }
 .kbar small { font-size: .625rem; color: var(--tx3); margin-top: 2px; }
+
+/* recipes: art, mug cakes, cook mode */
+.recipe-art { height: 120px; border-radius: 16px; display: grid; place-items: center; }
+.recipe-art span { font-size: 56px; filter: drop-shadow(0 6px 12px rgba(0,0,0,.4)); }
+.recipe-art.small { width: 44px; height: 44px; border-radius: 12px; flex: none; margin-right: 10px; }
+.recipe-art.small span { font-size: 22px; }
+.rowbtn .grow { flex: 1; min-width: 0; }
+.r-macros { text-align: right; white-space: nowrap; } .r-macros small { display: block; color: var(--tx3); }
+.w-sort { max-width: 140px; }
+.linkbtn { background: none; border: 0; color: inherit; text-align: left; padding: 8px 0; font: inherit; min-height: 44px; }
+small.ok { color: var(--ac); }
+.drymix { background: var(--bg2, rgba(255,255,255,.03)); border-radius: 12px; padding: 10px 12px; font-size: .875rem; color: var(--tx2); }
+.drymix p { margin: 0 0 6px; } .drymix p:last-child { margin: 0; } .drymix b { color: var(--tx); }
+.cook-step { font-size: 1.25rem; line-height: 1.45; font-weight: 600; min-height: 96px; }
+.micro { border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: grid; gap: 8px; text-align: center; }
+.micro > b { font-size: 2.75rem; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.micro > span { color: var(--tx2); font-size: .875rem; }
+.micro.done { border-color: var(--warn); } .micro.done > b { color: var(--warn); }
+.dessert-mode { display: grid; gap: 6px; margin: 4px 0 8px; }

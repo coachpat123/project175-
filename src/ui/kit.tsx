@@ -52,6 +52,7 @@ const P: Record<string, string> = {
   swap: 'M7 4l-3 3 3 3M4 7h13M17 20l3-3-3-3M20 17H7',
   dots: 'M5 12h.01M12 12h.01M19 12h.01',
   play: 'M7 5l12 7-12 7z',
+  cart: 'M3 4h2l2.4 11h10.2L20 7H6.2M9 20a1 1 0 1 0 0-.01M17 20a1 1 0 1 0 0-.01',
   cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
 };
 export function Icon({ name, size = 22 }: { name: string; size?: number }) {

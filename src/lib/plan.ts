@@ -2,7 +2,7 @@
 import type { AppData, ISODate, PlannedMeal, InventoryItem, MealTemplate, Recipe, RecipeVersion, Ingredient } from './types';
 import { addDays, weekStart, weekday, diffDays, range } from './dates';
 import { FOOD_LIBRARY, aisleOf } from './foodlib';
-import { slotsFor, rotationDessert, planRecipeRecords, planTemplate } from './recipes2';
+import { slotsFor, rotationDessert, planRecipeRecords, planTemplate, mugRecipeRecords, MUG_ROTATION } from './recipes2';
 
 export const versionOf = (d: Pick<AppData, 'recipes' | 'recipeVersions'>, recipeId: string): { r: Recipe; v: RecipeVersion } | null => {
   const r = d.recipes.find((x) => x.id === recipeId); if (!r) return null;
@@ -115,15 +115,27 @@ export function groceryFor(d: AppData, from: ISODate, to: ISODate, extra: { reci
 /* ---------------- Meal-prep inventory ---------------- */
 
 /** Portions to prep for a window, per recipe. */
-/** What to batch-cook for a range. Breakfasts and shakes are made fresh, so they're on the grocery list but not prepped. */
-export function prepNeeds(d: AppData, from: ISODate, to: ISODate): { recipeId: string; name: string; servings: number; lastDate: ISODate; dates: ISODate[] }[] {
+/** What to batch-cook for a range, minus what's already prepped. Breakfasts and shakes are made fresh.
+ *  Dry-mix recipes (mug cakes) are shelf-stable, so a Sunday prep also covers them through Friday (dryTo). */
+export function prepNeeds(d: AppData, from: ISODate, to: ISODate, dryTo?: ISODate): { recipeId: string; name: string; servings: number; lastDate: ISODate; dates: ISODate[] }[] {
   const m = new Map<string, { servings: number; dates: ISODate[] }>();
-  for (const p of d.plan) if (p.date >= from && p.date <= to && !p.mealId) {
-    const cat = versionOf(d, p.recipeId)?.r.category;
-    if (cat === 'breakfast' || cat === 'shake') continue; // made fresh, not batch-prepped
+  for (const p of d.plan) if (p.date >= from && !p.mealId) {
+    const rv = versionOf(d, p.recipeId);
+    const cat = rv?.r.category;
+    if (cat === 'breakfast' || cat === 'shake') continue;
+    const end = dryTo && isDryMix(rv?.v) && dryTo > to ? dryTo : to;
+    if (p.date > end) continue;
     const x = m.get(p.recipeId) ?? { servings: 0, dates: [] }; x.servings += p.servings; x.dates.push(p.date); m.set(p.recipeId, x);
   }
-  return [...m.entries()].map(([recipeId, x]) => ({ recipeId, name: versionOf(d, recipeId)?.r.name ?? recipeId, servings: x.servings, dates: x.dates.sort(), lastDate: x.dates.sort()[x.dates.length - 1] }));
+  const out: { recipeId: string; name: string; servings: number; lastDate: ISODate; dates: ISODate[] }[] = [];
+  for (const [recipeId, x] of m) {
+    const have = d.inventory.filter((i) => i.recipeId === recipeId).reduce((s, i) => s + Math.max(0, i.portions), 0);
+    const dates = x.dates.sort().slice(Math.min(x.dates.length, Math.floor(have + 1e-9)));
+    const servings = +(x.servings - have).toFixed(2);
+    if (servings <= 0 || !dates.length) continue;
+    out.push({ recipeId, name: versionOf(d, recipeId)?.r.name ?? recipeId, servings, dates, lastDate: dates[dates.length - 1] });
+  }
+  return out;
 }
 
 /** Default storage split: portions eaten within 3 days of prep go in the fridge, later ones in the freezer.
@@ -205,3 +217,51 @@ export function planPackActivate(d: AppData, today: ISODate, now: number): Op[] 
   for (const x of [...added, ...added2]) ops.push({ store: 'plan', put: x });
   return ops;
 }
+
+/* ---------- Mug cakes ---------- */
+
+/** Add the mug-cake recipes once; never overwrites a recipe that already exists. */
+export function mugPackAdditions(d: AppData, now: number): Op[] {
+  const pack = mugRecipeRecords(now, true);
+  const have = new Set(d.recipes.map((r) => r.id));
+  const names = new Set(d.recipes.filter((r) => !r.archived).map((r) => r.name.trim().toLowerCase()));
+  const ops: Op[] = [];
+  pack.recipes.forEach((r, i) => { if (!have.has(r.id) && !names.has(r.name.toLowerCase())) ops.push({ store: 'recipes', put: r }, { store: 'recipeVersions', put: pack.recipeVersions[i] }); });
+  return ops;
+}
+
+export type DessertMode = 'dough' | 'mug';
+const WEEKNIGHTS = ['1', '2', '3', '4', '5'];
+export function dessertMode(t: MealTemplate | null | undefined): DessertMode | null {
+  if (!t) return null;
+  const ids = WEEKNIGHTS.map((wd) => t.days[wd]?.find((s) => s.slot === 'Dessert')?.recipeId);
+  return ids.every((x, i) => x === MUG_ROTATION[i]) ? 'mug' : ids.some((x) => x === 'rotation:dessert') ? 'dough' : null;
+}
+
+/** Switch weeknight desserts (Mon–Fri) between the cookie-dough rotation and mug cakes.
+ *  Updates the template and *replaces* the not-yet-eaten planned desserts from today on — never adds a second dessert. */
+export function setDessertMode(d: AppData, mode: DessertMode, today: ISODate, now = Date.now()): Op[] {
+  const p = d.profile[0]; const t = p?.mealTemplate;
+  if (!p || !t) return [];
+  const days: MealTemplate['days'] = {};
+  for (const [wd, slots] of Object.entries(t.days)) {
+    const i = WEEKNIGHTS.indexOf(wd);
+    days[wd] = i < 0 ? slots : slots.map((s) => (s.slot === 'Dessert' ? { ...s, recipeId: mode === 'mug' ? MUG_ROTATION[i] : 'rotation:dessert', time: mode === 'mug' ? '21:30' : '22:00' } : s));
+  }
+  const nt: MealTemplate = { ...t, days };
+  const ops: Op[] = [{ store: 'profile', put: { ...p, mealTemplate: nt, updatedAt: now } }];
+  for (const pm of d.plan) {
+    if (pm.date < today || pm.slot !== 'Dessert' || pm.mealId) continue;
+    const wd = String(weekday(pm.date)); const i = WEEKNIGHTS.indexOf(wd);
+    if (i < 0) continue;
+    const cur = versionOf(d, pm.recipeId)?.r;
+    const swappable = mode === 'mug' ? (t.dessertRotation.includes(pm.recipeId) || cur?.category === 'dessert') : MUG_ROTATION.includes(pm.recipeId);
+    if (!swappable) continue;
+    const rid = mode === 'mug' ? MUG_ROTATION[i] : rotationDessert(t, pm.date);
+    if (rid !== pm.recipeId) ops.push({ store: 'plan', put: { ...pm, recipeId: rid, time: mode === 'mug' ? '21:30' : '22:00' } });
+  }
+  return ops;
+}
+
+/** Recipes with dry-mix ingredients can be prepped as dry containers (pantry). */
+export const isDryMix = (v: { ingredients: { prep?: string }[] } | undefined) => !!v && v.ingredients.some((i) => i.prep === 'dry');
