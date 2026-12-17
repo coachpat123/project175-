@@ -495,3 +495,22 @@ test('build my day: hits calories and protein, never touches eaten or locked mea
   const low = recommend(d2, date, '15:00', true)!;
   assert.ok(low.recs.some((r) => r.r.category === 'shake'));
 });
+
+test('push workout to tomorrow: shifts until a rest day absorbs it, next week unchanged', async () => {
+  const { pushWorkout, planFor } = await import('../src/lib/calc');
+  const d = seeded();
+  // find a lift day
+  let date = '2026-12-14'; while (planFor(d.programs, d.overrides, date).plan.type !== 'lift') date = addDays(date, 1);
+  const before = Array.from({ length: 14 }, (_, i) => planFor(d.programs, d.overrides, addDays(date, i)).plan.title);
+  const r = pushWorkout(d.programs, d.overrides, date, 0);
+  const ov = [...d.overrides];
+  for (const o of r.ops as any[]) { const i = ov.findIndex((x) => x.id === (o.put?.id ?? o.del)); if (i >= 0) ov.splice(i, 1); if (o.put) ov.push(o.put); }
+  const after = Array.from({ length: 14 }, (_, i) => planFor(d.programs, ov, addDays(date, i)));
+  assert.equal(after[0].plan.type, 'rest');
+  assert.equal(after[1].plan.title, before[0]);
+  const restIdx = before.findIndex((t, i) => i > 0 && planFor(d.programs, d.overrides, addDays(date, i)).plan.type === 'rest');
+  for (let i = 1; i <= restIdx; i++) assert.equal(after[i].plan.title, before[i - 1], `day ${i}`);
+  for (let i = restIdx + 1; i < 14; i++) assert.equal(after[i].plan.title, before[i], `day ${i} unchanged`);
+  assert.equal(r.dropped, null);
+  assert.equal(pushWorkout(d.programs, ov, date).ops.length, 0, 'a rest day cannot be pushed');
+});

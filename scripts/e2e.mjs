@@ -504,8 +504,12 @@ try {
     const pastStart = px.locator(`[data-testid=start-${past}]`);
     if (await pastStart.count()) {
       await pastStart.click(); await px.waitForSelector('[data-testid=active-session]');
-      const r0 = px.locator('.exblock.open [data-testid=row-s0both]');
-      await r0.locator('[data-testid=check]').click(); await px.waitForTimeout(200);
+      const row = px.locator('.exblock.open [data-testid^=row-s]').first();
+      if (await row.count()) { // lift day: log one set (recovery days have no sets)
+        if (!(await row.locator('[data-testid=in-w]').inputValue())) await row.locator('[data-testid=in-w]').fill('50');
+        if (!(await row.locator('[data-testid=in-r]').inputValue())) await row.locator('[data-testid=in-r]').fill('10');
+        await row.locator('[data-testid=check]').click(); await px.waitForTimeout(200);
+      }
       check('Warns when logging to a past date', await px.locator('[data-testid=date-warn]').isVisible());
       await px.click('[data-testid=move-to-today]'); await px.waitForTimeout(300);
       const dx = await dump(px);
@@ -925,6 +929,30 @@ try {
     const ov = await ph.evaluate(() => { const a = document.querySelector('[aria-label="Cycle start"]').getBoundingClientRect(), b = document.querySelector('[aria-label=Timezone]')?.getBoundingClientRect(); return b ? a.right <= b.left + 1 : true; });
     check('Cycle start and timezone boxes do not overlap', ov);
     await ch.close();
+  }
+
+  /* ---------- 8m. Push today's workout to tomorrow ---------- */
+  {
+    const { ctx: cw, page: pw } = await newPage();
+    await openApp(pw);
+    const titleAt = (dd, d) => { const prog = dd.programs.sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1))[0]; const ov = dd.overrides.find((o) => o.id === d); const wd = ov ? ov.weekday : new Date(d + 'T12:00:00Z').getUTCDay(); return wd == null ? 'REST' : prog.days[String(wd)].type === 'rest' ? 'REST' : prog.days[String(wd)].title; };
+    // find the next lift day from today and open it on Today
+    let dw = await dump(pw); let target = TODAY;
+    for (let i = 0; i < 7 && titleAt(dw, target) === 'REST'; i++) target = addDays(target, 1);
+    while ((await text(pw, '.datebar-mid span').catch(() => '')) && target !== TODAY && (await pw.locator('[data-testid=push-workout]').count()) === 0) { await pw.click('[aria-label="Next day"]'); await pw.waitForTimeout(100); }
+    const before = Array.from({ length: 9 }, (_, i) => titleAt(dw, addDays(target, i)));
+    await pw.click('[data-testid=push-workout]'); await pw.waitForTimeout(300);
+    dw = await dump(pw);
+    const after = Array.from({ length: 9 }, (_, i) => titleAt(dw, addDays(target, i)));
+    const restAt = before.findIndex((t, i) => i > 0 && t === 'REST');
+    check('Push to tomorrow: today rest, tomorrow gets today\'s workout', after[0] === 'REST' && after[1] === before[0], `${before.join('|')} → ${after.join('|')}`);
+    check('Following workouts slide one day until the next rest day; later days unchanged', after.slice(1, restAt + 1).every((t, i) => t === before[i]) && after.slice(restAt + 1).every((t, i) => t === before[restAt + 1 + i]));
+    check('Workout card shows a rest day after pushing', /Rest|rest/.test(await text(pw, '[data-testid=workout-card]')));
+    await pw.click('[data-testid=toast-undo]').catch(() => {}); await pw.waitForTimeout(250);
+    dw = await dump(pw);
+    check('Undo puts the schedule back', Array.from({ length: 9 }, (_, i) => titleAt(dw, addDays(target, i))).join('|') === before.join('|'));
+    check('No runtime errors pushing a workout', pw.errors.length === 0, pw.errors.slice(0, 2).join(' | '));
+    await cw.close();
   }
 
   /* ---------- 9. Tabs, layout, dead buttons ---------- */

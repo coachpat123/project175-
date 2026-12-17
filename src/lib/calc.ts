@@ -166,6 +166,32 @@ export function planFor(programs: ProgramVersion[], overrides: ScheduleOverride[
   return { weekday: wd, plan: prog.days[String(wd)], program: prog, moved: !!ov };
 }
 
+/** Push a day's workout to tomorrow and slide the following workouts one day later,
+ *  until one lands on a rest day (which absorbs it) — so the next week is back to normal.
+ *  Returns override writes plus a short description of what moved. */
+export function pushWorkout(programs: ProgramVersion[], overrides: ScheduleOverride[], date: ISODate, now = Date.now()):
+  { ops: ({ store: 'overrides'; put: ScheduleOverride } | { store: 'overrides'; del: string })[]; moves: { date: ISODate; title: string }[]; dropped: string | null } {
+  const first = planFor(programs, overrides, date);
+  if (first.plan.type === 'rest') return { ops: [], moves: [], dropped: null };
+  const ops: ({ store: 'overrides'; put: ScheduleOverride } | { store: 'overrides'; del: string })[] = [
+    { store: 'overrides', put: { id: date, weekday: null, note: 'Pushed to the next day', createdAt: now } },
+  ];
+  const moves: { date: ISODate; title: string }[] = [];
+  let carry: number = first.weekday, carryTitle = first.plan.title;
+  for (let i = 1; i <= 7; i++) {
+    const d = addDays(date, i);
+    const here = planFor(programs, overrides, d);
+    const natural = weekday(d);
+    ops.push(carry === natural && !overrides.some((o) => o.id === d && o.weekday !== natural)
+      ? { store: 'overrides', del: d }
+      : { store: 'overrides', put: { id: d, weekday: carry, note: `Pushed from ${addDays(d, -1)}`, createdAt: now } });
+    moves.push({ date: d, title: carryTitle });
+    if (here.plan.type === 'rest') return { ops, moves, dropped: null };
+    carry = here.weekday; carryTitle = here.plan.title;
+  }
+  return { ops, moves, dropped: carryTitle };
+}
+
 /* ---------------- Shopping list ---------------- */
 
 export function shoppingList(selections: { ingredients: Ingredient[]; portions: number }[]): string[] {

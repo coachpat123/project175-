@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { useApp } from '../store';
+import { useApp, type Ctx } from '../store';
 import { Btn, Card, Icon, IconBtn, NumInput, TextInput, Scale, Bar, Empty, fmt, parseNum, copyText, Toggle, cx } from './kit';
 import { addDays, fmtDate, fmtClock, weekday, diffDays } from '../lib/dates';
-import { dayTotals, remaining, latestWeight, trailingAverage, weighIns, planFor, sleepFromTimes, type Macro } from '../lib/calc';
+import { dayTotals, remaining, latestWeight, trailingAverage, weighIns, planFor, pushWorkout, sleepFromTimes, type Macro } from '../lib/calc';
 import type { CheckIn } from '../lib/types';
 import { saveCheckin, startSession, activeSession, logRecipe } from '../actions';
 import { todaySummary } from '../lib/summary';
@@ -110,6 +110,14 @@ function WeightCard() {
   );
 }
 
+async function pushDay(c: Ctx, date: string) {
+  const r = pushWorkout(c.data.programs, c.data.overrides, date);
+  if (!r.ops.length) return;
+  const short = (d: string) => fmtDate(d, { weekday: true }).split(',')[0];
+  const text = `Pushed: ${r.moves.map((m) => `${m.title} → ${short(m.date)}`).join(' · ')}${r.dropped ? ` · ${r.dropped} skipped this week` : ''}`;
+  await c.commit(r.ops, { toast: text, undo: true });
+}
+
 function WorkoutCard() {
   const c = useApp();
   const date = c.activeDate;
@@ -129,7 +137,12 @@ function WorkoutCard() {
             : plan.type === 'rest' ? <Btn small onClick={() => c.setTab('progress')}>Weekly review</Btn> : null}
       </div>
       {plan.type === 'rest' && <p className="muted small">Rest days never count as missed lifts.</p>}
-      {!act && !done.length && <Btn small kind="ghost" onClick={() => c.openModal({ title: 'Pick a workout', body: () => <WorkoutPicker date={date} /> })} testid="change-workout"><Icon name="swap" size={18} /> Doing a different workout?</Btn>}
+      {!act && !done.length && (
+        <div className={plan.type !== 'rest' ? 'row2' : undefined}>
+          <Btn small kind="ghost" onClick={() => c.openModal({ title: 'Pick a workout', body: () => <WorkoutPicker date={date} /> })} testid="change-workout"><Icon name="swap" size={18} /> {plan.type !== 'rest' ? 'Different workout' : 'Doing a different workout?'}</Btn>
+          {plan.type !== 'rest' && <Btn small kind="ghost" onClick={() => pushDay(c, date)} testid="push-workout"><Icon name="right" size={18} /> Push to tomorrow</Btn>}
+        </div>
+      )}
     </Card>
   );
 }
