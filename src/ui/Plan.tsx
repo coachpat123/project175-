@@ -20,6 +20,13 @@ function Section({ id, title, children, open, setOpen, sub }: { id: string; titl
   );
 }
 
+/** 65 → 5′5″, 66 → 5′6″ (feet are always rounded down; inches to the nearest half). */
+export function ftIn(totalIn: number): { ft: number; inch: number } {
+  const t = Math.round(totalIn * 2) / 2;
+  const ft = Math.floor(t / 12);
+  return { ft, inch: +(t - ft * 12).toFixed(1) };
+}
+
 function ProfileSection() {
   const c = useApp();
   const p = c.profile;
@@ -36,14 +43,17 @@ function ProfileSection() {
       <div className="grid2">
         <Field label="Name"><TextInput label="Name" value={p.name} onSave={(s) => set({ name: s })} /></Field>
         {num('Age', 'age', false)}
-        {num('Height (in)', 'heightIn')}
+        <Field label="Height"><div className="row2 ht">
+          <NumInput label="Height feet" decimal={false} value={ftIn(p.heightIn).ft} onSave={(n) => n != null && n >= 3 && n <= 8 && set({ heightIn: n * 12 + ftIn(p.heightIn).inch })} testid="pf-height-ft" /><span>ft</span>
+          <NumInput label="Height inches" value={ftIn(p.heightIn).inch} onSave={(n) => n != null && n >= 0 && n < 12 && set({ heightIn: ftIn(p.heightIn).ft * 12 + n })} testid="pf-height-in" /><span>in</span>
+        </div></Field>
         {num('Starting weight (lb)', 'startWeight')}
         {num('Goal weight (lb)', 'goalWeight')}
         {num('Review cycle (weeks)', 'reviewCycleWeeks', false)}
         <Field label="Cycle started"><input className="inp" type="date" aria-label="Cycle start" value={p.cycleStart} onChange={(e: { target: HTMLInputElement }) => e.target.value && set({ cycleStart: e.target.value })} /></Field>
         <Field label="Timezone" hint="Sets which calendar day 'today' is. Past log dates never move."><TextInput label="Timezone" value={p.timezone} onSave={(s) => { try { new Intl.DateTimeFormat('en-US', { timeZone: s }); set({ timezone: s }); } catch { c.toast({ text: 'Unknown timezone — use e.g. America/Chicago', error: true }); } }} /></Field>
       </div>
-      <p className="muted small">{fmt(p.heightIn / 12, 0)} ft {fmt(p.heightIn % 12, 1)} in · {lw ? `latest ${lw.weight} lb on ${fmtDate(lw.date)} → ${fmt(p.goalWeight - lw.weight, 1)} lb to goal` : `${fmt(p.goalWeight - p.startWeight, 1)} lb to gain`} · cycle ends {fmtDate(addDays(p.cycleStart, p.reviewCycleWeeks * 7), { year: true })}</p>
+      <p className="muted small" data-testid="pf-summary">{ftIn(p.heightIn).ft}′{ftIn(p.heightIn).inch}″ ({fmt(p.heightIn, 1)} in) · {lw ? `latest ${lw.weight} lb on ${fmtDate(lw.date)} → ${fmt(p.goalWeight - lw.weight, 1)} lb to goal` : `${fmt(p.goalWeight - p.startWeight, 1)} lb to gain`} · cycle ends {fmtDate(addDays(p.cycleStart, p.reviewCycleWeeks * 7), { year: true })}</p>
       <p className="sect">Schedule</p>
       <div className="grid2">{time('Wake', 'wakeTime')}{time('Gym', 'gymTime')}{time('Nap', 'napTime')}{time('Work starts', 'workStart')}{time('Work ends', 'workEnd')}</div>
     </>

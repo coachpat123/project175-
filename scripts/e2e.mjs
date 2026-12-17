@@ -911,6 +911,22 @@ try {
     await cl.close();
   }
 
+  /* ---------- 8l. Height shows correctly in feet and inches ---------- */
+  {
+    const { ctx: ch, page: ph } = await newPage();
+    await openApp(ph);
+    await tab(ph, 'plan');
+    if (await ph.locator('[data-testid=pf-height-ft]').count() === 0) await ph.locator('text=Profile & schedule').first().click();
+    const setH = async (ft, inch) => { await ph.fill('[data-testid=pf-height-ft]', String(ft)); await ph.press('[data-testid=pf-height-ft]', 'Tab'); await ph.waitForTimeout(150); await ph.fill('[data-testid=pf-height-in]', String(inch)); await ph.press('[data-testid=pf-height-in]', 'Tab'); await ph.waitForTimeout(250); };
+    await setH(5, 5);
+    check('5 ft 5 in saves as 65 in and shows 5′5″', (await dump(ph)).profile[0].heightIn === 65 && /5′5″ \(65 in\)/.test(await text(ph, '[data-testid=pf-summary]')), await text(ph, '[data-testid=pf-summary]'));
+    await setH(5, 6);
+    check('5 ft 6 in saves as 66 in and shows 5′6″ (not 6 ft 6)', (await dump(ph)).profile[0].heightIn === 66 && /5′6″ \(66 in\)/.test(await text(ph, '[data-testid=pf-summary]')), await text(ph, '[data-testid=pf-summary]'));
+    const ov = await ph.evaluate(() => { const a = document.querySelector('[aria-label="Cycle start"]').getBoundingClientRect(), b = document.querySelector('[aria-label=Timezone]')?.getBoundingClientRect(); return b ? a.right <= b.left + 1 : true; });
+    check('Cycle start and timezone boxes do not overlap', ov);
+    await ch.close();
+  }
+
   /* ---------- 9. Tabs, layout, dead buttons ---------- */
   {
     const { ctx: c7, page: p7 } = await newPage();

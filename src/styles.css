@@ -421,3 +421,7 @@ small.ok { color: var(--ac); }
 .ds-summary li span { font-size: .75rem; color: var(--tx3); }
 .ds-summary li b small { display: block; font-weight: 500; color: var(--tx2); font-size: .75rem; }
 .ds-summary li.ds-notes { grid-column: span 2; }
+.row2.ht { grid-template-columns: 1fr auto 1fr auto; align-items: center; gap: 6px; }
+.row2.ht span { color: var(--tx3); font-size: .875rem; }
+.grid2 > * { min-width: 0; }
+.inp[type=date] { min-width: 0; width: 100%; }
