@@ -125,6 +125,12 @@ export const MILK: FoodSeed[] = [
   ['milk-2-2cup', '2% milk (2 cups)', '10:30', [260, 16, 24, 10], [['2% milk', 2, 'cups']]],
 ];
 
+// Nestlé Toll House chocolate chip cookie dough tub (label: 2 Tbsp / 28 g = 1 cookie = 120 kcal, 6 g fat, 17 g carbs; ~1 g protein).
+export const COOKIES: FoodSeed[] = [
+  ['toll-house-cookies-4', 'Toll House cookies (4)', '21:30', [480, 4, 68, 24], [['Toll House cookie dough (tub)', 8, 'Tbsp (112 g)']]],
+  ['toll-house-cookie-1', 'Toll House cookie (1)', '21:30', [120, 1, 17, 6], [['Toll House cookie dough (tub)', 2, 'Tbsp (28 g)']]],
+];
+
 /** One-time food batches; each key marks a batch as added on a device. */
 export const FOOD_BATCHES: [key: string, list: FoodSeed[], orderBase: number][] = [
   ['seedFoods2', MAIN_FOODS, -100],
@@ -132,6 +138,7 @@ export const FOOD_BATCHES: [key: string, list: FoodSeed[], orderBase: number][] 
   ['seedFoods4', STAPLES, -110],
   ['seedFoods5', SNACKS, -40],
   ['seedFoods6', MILK, -45],
+  ['seedFoods7', COOKIES, -35],
 ];
 
 export function mainFoodRecords(now: number, list: FoodSeed[] = MAIN_FOODS, orderBase = -100): { recipes: Recipe[]; recipeVersions: RecipeVersion[] } {
