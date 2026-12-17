@@ -139,6 +139,25 @@ export async function bootData(): Promise<AppData> {
     await write([...ops, { store: 'meta', put: { key: 'personal2', value: Date.now() } }] as Op[]);
     data = await loadAll();
   }
+  // Fix: a double cheeseburger saved at ~240 kcal (about a single hamburger). Set it to the published ~450 kcal.
+  // Only touches entries named "double cheeseburger" with under 350 kcal; past logged meals are left as they were.
+  if (!data.meta.some((m) => m.key === 'fixDoubleCheeseburger1')) {
+    const now = Date.now();
+    const isDcb = (n: string) => /double\s*cheese\s*burger/i.test(n);
+    const ops: Op[] = [];
+    for (const r of data.recipes) {
+      if (!isDcb(r.name)) continue;
+      const v = data.recipeVersions.find((x) => x.id === r.currentVersionId);
+      if (!v || v.kcal == null || v.kcal >= 350) continue;
+      const id = `${r.id.replace(/^rc-/, 'rv-')}-fix${now}`;
+      ops.push({ store: 'recipeVersions', put: { ...v, id, version: v.version + 1, kcal: 450, protein: 25, carbs: 34, fat: 24, estimated: false, createdAt: now } },
+        { store: 'recipes', put: { ...r, currentVersionId: id } });
+    }
+    for (const f of data.foods) if (isDcb(f.name) && f.basis === 'serving' && f.kcal != null && f.kcal < 350)
+      ops.push({ store: 'foods', put: { ...f, kcal: 450, protein: 25, carbs: 34, fat: 24 } });
+    await write([...ops, { store: 'meta', put: { key: 'fixDoubleCheeseburger1', value: now } }] as Op[]);
+    data = await loadAll();
+  }
   // Add any library exercises this device doesn't have yet (never touches existing ones).
   const haveEx = new Set(data.exercises.map((e) => e.id));
   const missingEx = seedExercises(Date.now()).filter((e) => !haveEx.has(e.id));

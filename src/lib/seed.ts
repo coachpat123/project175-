@@ -102,7 +102,7 @@ export const MAIN_FOODS: FoodSeed[] = [
 
 // Usual fast-food orders (published restaurant nutrition; drinks and dipping sauces not included).
 export const FAST_FOODS: FoodSeed[] = [
-  ['double-cheeseburger', 'Double cheeseburger', '19:00', [440, 25, 34, 24], [['McDonald\'s double cheeseburger', 1, '']]],
+  ['double-cheeseburger', 'Double cheeseburger', '19:00', [450, 25, 34, 24], [['McDonald\'s double cheeseburger', 1, '']]],
   ['canes-box-combo', "Cane's Box Combo", '19:00', [1250, 61, 97, 68],
     [['Chicken fingers', 4, ''], ['Crinkle-cut fries', 1, 'order'], ["Cane's sauce", 1, ''], ['Texas toast', 1, 'slice'], ['Coleslaw', 1, 'cup']]],
   ['cfa-nuggets-12', 'Chick-fil-A nuggets (12 ct)', '19:00', [380, 40, 16, 17], [['Chick-fil-A nuggets', 12, 'pieces']]],
