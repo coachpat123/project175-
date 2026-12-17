@@ -100,7 +100,7 @@ export async function bootData(): Promise<AppData> {
   // Nutrition plan pack: add its recipes once (never overwriting). On Patrick's own device, switch the plan on.
   if (!data.meta.some((m) => m.key === 'planPack1')) {
     const now = Date.now();
-    const mine = data.profile[0]?.name === 'Patrick';
+    const mine = isPatrick(data);
     let ops: Op[] = planPackAdditions(data, now, mine) as Op[];
     await write(ops);
     data = await loadAll();
@@ -127,9 +127,16 @@ export async function bootData(): Promise<AppData> {
   if (!data.meta.some((m) => m.key === 'personal1')) {
     const now = Date.now();
     // Only on Patrick's own profile — new users don't get his personal meals (kept archived so they can't clutter).
-    const mine = data.profile[0]?.name === 'Patrick';
+    const mine = isPatrick(data);
     const add = personalAdditions(data, now).map((o) => (mine || !('put' in o) || o.store !== 'recipes' ? o : { ...o, put: { ...(o.put as Recipe), archived: true, favorite: false } }));
     await write([...add, { store: 'meta', put: { key: 'personal1', value: now } }] as Op[]);
+    data = await loadAll();
+  }
+  // Fix: Cali chicken was hidden on devices where the profile name isn't exactly "Patrick".
+  if (!data.meta.some((m) => m.key === 'personal2')) {
+    const ops: Op[] = [];
+    if (isPatrick(data)) for (const r of data.recipes) if (r.id === 'rc-cali-chicken' && r.archived && !r.archivedAt) ops.push({ store: 'recipes', put: { ...r, archived: false, favorite: true } });
+    await write([...ops, { store: 'meta', put: { key: 'personal2', value: Date.now() } }] as Op[]);
     data = await loadAll();
   }
   // Add any library exercises this device doesn't have yet (never touches existing ones).
@@ -151,6 +158,13 @@ export async function bootData(): Promise<AppData> {
     data = await loadAll();
   }
   return data;
+}
+
+/** Patrick's own device: his name, or his personal meals/plan are in use. */
+function isPatrick(d: AppData): boolean {
+  if (/^pat(rick)?\b/i.test(d.profile[0]?.name ?? '')) return true;
+  const on = (id: string) => d.recipes.some((r) => r.id === id && !r.archived);
+  return on('rc-chicken-rice') || on('rc-p-lemon-chicken') || on('rc-bagel') || !!d.profile[0]?.mealTemplate;
 }
 
 export function useAppState(initial: AppData): Ctx {

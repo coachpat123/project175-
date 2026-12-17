@@ -673,6 +673,16 @@ try {
     check('Upgrade adds the mug cakes', after.recipes.filter((r) => /^rc-m-/.test(r.id) && !r.archived).length === 5);
     check('Upgrade turns on the meal plan for this week', after.plan.filter((p) => p.date >= MONDAY && p.date <= addDays(MONDAY, 6)).length === 42 && !!after.profile[0].mealTemplate);
     check('Planned meals show on Today without being logged', await pu.locator('[data-testid=today-meals]').count() === 1 && after.meals.length === before.meals.length);
+    // Cali chicken hidden by the old name check gets un-hidden when the device clearly has Patrick's meals
+    await pu.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => {
+      const db = r.result; const tx = db.transaction(['meta', 'recipes', 'profile'], 'readwrite');
+      tx.objectStore('meta').delete('personal2');
+      const q = tx.objectStore('recipes').get('rc-cali-chicken'); q.onsuccess = () => { tx.objectStore('recipes').put({ ...q.result, archived: true, archivedAt: null, favorite: false }); };
+      const pq = tx.objectStore('profile').getAll(); pq.onsuccess = () => { tx.objectStore('profile').put({ ...pq.result[0], name: 'Pat C' }); };
+      tx.oncomplete = () => { db.close(); res(); }; }; }));
+    await pu.reload(); await pu.waitForSelector('[data-testid^=page-]');
+    const fixed = (await dump(pu)).recipes.find((r) => r.id === 'rc-cali-chicken');
+    check('Hidden Cali chicken is restored to Dinner on your device', fixed && !fixed.archived && fixed.favorite && fixed.category === 'dinner');
     check('No runtime errors after upgrade', pu.errors.length === 0, pu.errors.slice(0, 2).join(' | '));
     await cu.close();
   }
