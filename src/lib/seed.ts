@@ -54,6 +54,13 @@ export function seedExercises(now: number): Exercise[] {
 export const pi = (exerciseId: string, sets: number, repMin: number, repMax: number, refNote: string, refWeight: number | null): PlanItem =>
   ({ exerciseId, sets, repMin, repMax, refNote, refWeight });
 
+/** Thursday — Legs + arms + abs (Dec 2026 update). */
+export const THURSDAY_V2: DayPlan = { title: 'Legs, arms & abs', type: 'lift', items: [
+  pi('squat', 3, 6, 10, '60–100', 60), pi('rdl', 3, 8, 10, '70–110', 70), pi('leg-press', 3, 10, 12, '≈120 added', 120),
+  pi('calf', 4, 15, 20, 'On the leg press · 120–230 added', 120), pi('leg-curl', 3, 10, 15, 'Seated or lying · 50–90', 50),
+  pi('incline-curl', 2, 10, 15, 'Pick a weight you can control', null), pi('oh-cable-ext', 2, 10, 15, 'Pick a weight you can control', null),
+  pi('knee-raise', 3, 10, 15, 'Body weight', null)] };
+
 export const SEED_DAYS: Record<string, DayPlan> = {
   '1': { title: 'Chest, biceps & abs', type: 'lift', items: [
     pi('bench', 3, 6, 8, '125–135', 125), pi('incline-db', 3, 8, 12, '35–45 each', 35), pi('preacher', 3, 8, 12, '15–25 each', 15),
@@ -63,9 +70,7 @@ export const SEED_DAYS: Record<string, DayPlan> = {
     pi('ng-pulldown', 3, 8, 12, '80–110', 80), pi('cs-row', 3, 8, 12, '50–90', 50), pi('cable-row', 2, 10, 12, '65–90', 65),
     pi('rope-pd', 3, 10, 15, '25–45', 25), pi('oh-cable-ext', 2, 10, 15, '20–35', 20), pi('face-pull', 3, 12, 20, '20–35', 20)] },
   '3': { title: 'Recovery run & mobility', type: 'run', items: [] },
-  '4': { title: 'Legs & abs', type: 'lift', items: [
-    pi('squat', 3, 6, 10, '65–95', 65), pi('rdl', 3, 8, 10, '65–95', 65), pi('leg-press', 3, 10, 12, '120–180 added', 120),
-    pi('leg-curl', 3, 10, 15, '50–80', 50), pi('calf', 4, 12, 20, '120–180 added', 120), pi('knee-raise', 3, 10, 15, 'Body weight', null)] },
+  '4': THURSDAY_V2,
   '5': { title: 'Chest, back & shoulders', type: 'lift', items: [
     pi('incline-bb', 3, 6, 10, '85–105', 85), pi('machine-press', 3, 8, 12, '70–105', 70), pi('pulldown', 3, 8, 12, '80–110', 80),
     pi('cs-row', 3, 8, 12, '50–90', 50), pi('lateral', 3, 12, 20, '10–15 each', 10), pi('rev-pec', 2, 12, 15, '30–60', 30)] },

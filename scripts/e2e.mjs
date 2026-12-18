@@ -955,6 +955,30 @@ try {
     await cw.close();
   }
 
+  /* ---------- 8n. Thursday update keeps today's data ---------- */
+  {
+    const { ctx: ct, page: pt } = await newPage();
+    await openApp(pt);
+    // log something today, then put the device back to the old Thursday (as on your phone)
+    await tab(pt, 'eat'); await pt.locator('[data-testid^=fav-]').first().click(); await pt.waitForTimeout(200);
+    await pt.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => {
+      const db = r.result; const tx = db.transaction(['meta', 'programs'], 'readwrite');
+      tx.objectStore('meta').delete('thursday2');
+      const q = tx.objectStore('programs').getAll(); q.onsuccess = () => { for (const p of q.result) tx.objectStore('programs').put({ ...p, days: { ...p.days, '4': { title: 'Legs & abs', type: 'lift', items: p.days['4'].items.slice(0, 6) } } }); };
+      tx.oncomplete = () => { db.close(); res(); }; }; }));
+    const before = await dump(pt);
+    await pt.reload(); await pt.waitForSelector('[data-testid^=page-]');
+    const after = await dump(pt);
+    const latest = after.programs.sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : a.effectiveFrom > b.effectiveFrom ? -1 : b.createdAt - a.createdAt))[0];
+    check('Thursday becomes Legs, arms & abs with 8 exercises', latest.days['4'].title === 'Legs, arms & abs' && latest.days['4'].items.length === 8 && latest.effectiveFrom === TODAY);
+    check('Other days are unchanged', ['1', '2', '5', '6'].every((k) => JSON.stringify(latest.days[k]) === JSON.stringify(before.programs[0].days[k])));
+    check('Older program kept for past dates', after.programs.length === before.programs.length + 1);
+    check("Today's logged food, workouts and check-ins untouched", JSON.stringify([after.meals, after.sessions, after.sets, after.checkins]) === JSON.stringify([before.meals, before.sessions, before.sets, before.checkins]));
+    await pt.reload(); await pt.waitForSelector('[data-testid^=page-]');
+    check('Update runs only once', (await dump(pt)).programs.length === after.programs.length);
+    await ct.close();
+  }
+
   /* ---------- 9. Tabs, layout, dead buttons ---------- */
   {
     const { ctx: c7, page: p7 } = await newPage();

@@ -1,13 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from './lib/db';
 import { getSession, syncNow, queueRestore, resumeTracking, type Session } from './lib/sync';
-import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises } from './lib/seed';
+import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises, THURSDAY_V2 } from './lib/seed';
 import { planPackAdditions, planPackActivate, mugPackAdditions, CATEGORY_BY_ID } from './lib/plan';
 import { libraryPackAdditions, refreshSeedEstimates, categorizeOps, guessCategory, personalAdditions } from './lib/library';
 import type { Recipe } from './lib/types';
 import { keyOf, type AppData, type StoreName, type Profile, type Goal, type ISODate } from './lib/types';
 import { localDate, lateNightChoice } from './lib/dates';
-import { goalOn } from './lib/calc';
+import { goalOn, programOn } from './lib/calc';
 
 export type Op = { store: StoreName; put?: unknown; del?: string };
 
@@ -162,6 +162,17 @@ export async function bootData(): Promise<AppData> {
   const haveEx = new Set(data.exercises.map((e) => e.id));
   const missingEx = seedExercises(Date.now()).filter((e) => !haveEx.has(e.id));
   if (missingEx.length) { await write(missingEx.map((e) => ({ store: 'exercises' as const, put: e }))); data = await loadAll(); }
+  // Thursday update (Legs, arms & abs): new program version from today on, only for the default program.
+  // Past dates keep their old plan; workouts already started or logged keep exactly what was in them.
+  if (!data.meta.some((m) => m.key === 'thursday2')) {
+    const now = Date.now();
+    const today = localDate(now, data.profile[0]?.timezone);
+    const cur = programOn(data.programs, today);
+    const ops: Op[] = [{ store: 'meta', put: { key: 'thursday2', value: now } }];
+    if (cur && cur.days['4']?.title === 'Legs & abs')
+      ops.push({ store: 'programs', put: { ...cur, id: `prog-thu2-${now.toString(36)}`, effectiveFrom: today, days: { ...cur.days, '4': THURSDAY_V2 }, note: 'Thursday → legs, arms & abs', createdAt: now } });
+    await write(ops); data = await loadAll();
+  }
   // One-time food batches for devices seeded before they existed. Never duplicates or overwrites.
   const pending = FOOD_BATCHES.filter(([key]) => !data.meta.some((m) => m.key === key));
   if (pending.length) {
