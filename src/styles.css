@@ -425,3 +425,26 @@ small.ok { color: var(--ac); }
 .row2.ht span { color: var(--tx3); font-size: .875rem; }
 .grid2 > * { min-width: 0; }
 .inp[type=date] { min-width: 0; width: 100%; }
+
+/* flex card */
+.workout-export { display: flex; flex-direction: column; gap: 8px; }
+.flex-sheet { display: flex; flex-direction: column; gap: 12px; }
+.flex-canvas { width: 100%; height: auto; border-radius: 14px; display: block; background: #15171c; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+.flex-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg-mini { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; }
+.seg-mini button { min-height: 36px; min-width: 40px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: var(--tx2); font: inherit; font-size: .8125rem; font-weight: 650; }
+.seg-mini button.on { background: var(--ac); color: #fff; }
+.flex-bgs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+.flex-up { flex: none; width: 92px; height: 64px; border-radius: 12px; border: 1.5px dashed var(--line); background: none; color: var(--tx2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: inherit; }
+.flex-up small { font-size: .6875rem; }
+.flex-bg { position: relative; flex: none; }
+.flex-bg > button:first-child { width: 92px; height: 64px; border-radius: 12px; border: 2px solid transparent; background-size: cover; background-position: center; display: block; }
+.flex-bg.on > button:first-child { border-color: var(--ac); }
+.flex-x { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: #000; color: #fff; font-size: 16px; line-height: 1; }
+.pre-violet { background: #7a14f5; }
+.pre-midnight { background: radial-gradient(circle at 80% 15%, rgba(76,141,255,.5), #0b0c0e 70%); }
+.pre-ocean { background: linear-gradient(135deg, #0f2a6b, #4c8dff); }
+.pre-ember { background: linear-gradient(45deg, #2a0a0a, #ff6a2b); }
+.pre-mint { background: linear-gradient(135deg, #063b2a, #1fbf75); }
+.flex-acts { display: flex; gap: 8px; }
+.flex-acts button { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--tx); display: grid; place-items: center; }

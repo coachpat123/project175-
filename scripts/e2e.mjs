@@ -1024,6 +1024,28 @@ try {
     await po.click('[data-testid=copy-workout]'); await po.waitForTimeout(250);
     const clip = await po.evaluate(() => navigator.clipboard.readText());
     check('Copy workout: one totals line per exercise', clip === '💪 Legs, arms & abs — ' + clip.split(' — ')[1].split('\n')[0] + '\n\nBarbell squat: 3 sets · 95–100 lb · 27 reps\nHanging knee raise: 2 sets · BW · 27 reps\n\nTotal: 5 sets · 54 reps', JSON.stringify(clip));
+    // flex card
+    await po.click('[data-testid=open-flex]'); await po.waitForTimeout(500);
+    const dims = () => po.evaluate(() => { const c = document.querySelector('[data-testid=flex-canvas]'); return [c.width, c.height]; });
+    check('Flex card renders at 3:2 (1800×1200)', JSON.stringify(await dims()) === '[1800,1200]');
+    const green = await po.evaluate(() => { const c = document.querySelector('[data-testid=flex-canvas]'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4 * 97) if (d[i] === 0x6f && d[i + 1] === 0xcf && d[i + 2] === 0x8e) n++; return n; });
+    check('Big number box is drawn', green > 200, String(green));
+    await po.locator('[data-testid=flex-canvas]').screenshot({ path: `${SHOTS}/25-flex-violet.png` });
+    await po.click('[data-testid=flex-ratio-9x16]'); await po.waitForTimeout(300);
+    check('9:16 story size (1080×1920)', JSON.stringify(await dims()) === '[1080,1920]');
+    await po.click('[data-testid=flex-align-center]'); await po.waitForTimeout(200);
+    await po.setInputFiles('[data-testid=flex-file]', '/home/claude/fixtures/big.jpg'); await po.waitForTimeout(300);
+    check('Images over 2.9 MB are refused', /max is 2\.9 MB/.test(await po.locator('.toast').last().innerText().catch(() => '')) && await po.locator('[data-testid=flex-bg-upload]').count() === 0);
+    await po.setInputFiles('[data-testid=flex-file]', '/home/claude/fixtures/bg.jpg'); await po.waitForTimeout(800);
+    check('Uploaded background is added and selected', await po.locator('[data-testid=flex-bg-upload]').count() === 1 && /Upload 1\/10/.test(await text(po, '[data-testid=flex-upload]')));
+    await po.locator('[data-testid=flex-canvas]').screenshot({ path: `${SHOTS}/26-flex-photo-story.png` });
+    const metaBg = (await dump(po)).meta.find((m) => m.key === 'flexBgs');
+    check('Background kept on this device (not synced store)', !!metaBg && metaBg.value.length === 1);
+    await po.click('[data-testid=flex-period-7]'); await po.waitForTimeout(300);
+    const [dl] = await Promise.all([po.waitForEvent('download'), po.click('[data-testid=flex-download]')]);
+    check('Save downloads a PNG', /cryptofit-.*-7d\.png$/.test(dl.suggestedFilename()));
+    await po.click('[data-testid=flex-ratio-3x2]'); await po.click('[data-testid=flex-align-left]'); await po.click('[data-testid=flex-period-1]'); await po.click('[data-testid=flex-bg-midnight]'); await po.waitForTimeout(300);
+    await po.locator('[data-testid=flex-canvas]').screenshot({ path: `${SHOTS}/27-flex-midnight.png` });
     check('No runtime errors exporting a workout', po.errors.length === 0, po.errors.slice(0, 2).join(' | '));
     await co.close();
   }

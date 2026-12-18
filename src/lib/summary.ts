@@ -95,3 +95,37 @@ export function workoutSummary(d: AppData, date: ISODate): string | null {
   if (allSets) lines.push('', `Total: ${allSets} sets · ${allReps} reps`);
   return lines.join('\n');
 }
+
+export interface FlexStats {
+  label: string; title: string; volume: number; sets: number; reps: number; workouts: number; minutes: number;
+  top: { name: string; weight: number; reps: number } | null; prs: number;
+}
+
+/** Numbers for the shareable flex card: the day (or last 7/30 days) ending on `end`. Warm-ups left out. */
+export function flexStats(d: AppData, end: ISODate, days: 1 | 7 | 30): FlexStats | null {
+  const start = addDays(end, -(days - 1));
+  const sess = d.sessions.filter((s) => s.date >= start && s.date <= end && s.status !== 'skipped' && s.type === 'lift');
+  const ids = new Set(sess.map((s) => s.id));
+  const sets = d.sets.filter((x) => ids.has(x.sessionId) && !x.warmup);
+  if (!sets.length) return null;
+  const exName = new Map(d.exercises.map((e) => [e.id, e.name]));
+  let top: FlexStats['top'] = null;
+  for (const x of sets) if (x.weight > 0 && (!top || x.weight > top.weight || (x.weight === top.weight && x.reps > top.reps))) top = { name: exName.get(x.exerciseId) ?? 'Lift', weight: x.weight, reps: x.reps };
+  // PRs: exercises whose best weight in the period beats every earlier session
+  let prs = 0;
+  const byEx = new Map<string, number>();
+  for (const x of sets) if (x.weight > 0) byEx.set(x.exerciseId, Math.max(byEx.get(x.exerciseId) ?? 0, x.weight));
+  const before = new Set(d.sessions.filter((s) => s.date < start && s.status !== 'skipped').map((s) => s.id));
+  for (const [ex, best] of byEx) {
+    const prev = d.sets.filter((x) => x.exerciseId === ex && before.has(x.sessionId) && !x.warmup).reduce((m, x) => Math.max(m, x.weight), 0);
+    if (prev > 0 && best > prev) prs++;
+  }
+  const worked = sess.filter((s) => sets.some((x) => x.sessionId === s.id));
+  const minutes = worked.reduce((m, s) => m + (s.finishedAt ? Math.max(0, (s.finishedAt - s.startedAt) / 60000) : 0), 0);
+  const label = days === 1 ? fmtDate(end, { weekday: true }) : `${fmtDate(start)} – ${fmtDate(end)}`;
+  const title = days === 1 ? (worked.map((s) => s.title).join(' + ') || 'Workout') : days === 7 ? 'Last 7 days' : 'Last 30 days';
+  return {
+    label, title, volume: sets.reduce((n, x) => n + x.weight * x.reps, 0), sets: sets.length, reps: sets.reduce((n, x) => n + x.reps, 0),
+    workouts: worked.length, minutes: Math.round(minutes), top, prs,
+  };
+}

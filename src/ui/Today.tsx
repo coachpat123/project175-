@@ -10,6 +10,7 @@ import { EntrySheet } from './Eat';
 import { WorkoutPicker } from './Train';
 import { AddFoodButtons } from './FoodFlow';
 import { TodayMealsCard } from './Nutrition';
+import { FlexCard } from './Flex';
 import { reminders as planReminders } from '../lib/plan';
 
 export function DateBar() {
@@ -386,9 +387,12 @@ export function WorkoutExport({ date }: { date: string }) {
   if (!text) return null;
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   return (
-    <div className={canShare ? 'row2' : undefined} data-testid="workout-export">
-      <Btn kind="primary" block onClick={async () => { const ok = await copyText(text); c.toast({ text: ok ? 'Workout copied — paste it anywhere' : 'Copy failed', error: !ok }); }} testid="copy-workout"><Icon name="copy" /> Copy workout</Btn>
-      {canShare && <Btn block onClick={() => navigator.share({ text }).catch(() => {})} testid="share-workout">Share…</Btn>}
+    <div className="workout-export" data-testid="workout-export">
+      <Btn kind="primary" block onClick={() => c.openModal({ title: 'Flex card', full: true, body: () => <FlexCard date={date} /> })} testid="open-flex">💪 Flex card</Btn>
+      <div className={canShare ? 'row2' : undefined}>
+        <Btn block onClick={async () => { const ok = await copyText(text); c.toast({ text: ok ? 'Workout copied — paste it anywhere' : 'Copy failed', error: !ok }); }} testid="copy-workout"><Icon name="copy" /> Copy workout</Btn>
+        {canShare && <Btn block onClick={() => navigator.share({ text }).catch(() => {})} testid="share-workout">Share text…</Btn>}
+      </div>
     </div>
   );
 }
