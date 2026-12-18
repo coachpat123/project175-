@@ -4,6 +4,7 @@ import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, cx, To
 import { addDays, fmtDate, weekStart, dayName, weekday, diffDays } from '../lib/dates';
 import { planFor, previousSets, progression, programOn, fmtW } from '../lib/calc';
 import { WorkoutExport } from './Today';
+import { workoutMinutes } from '../lib/summary';
 import { activeSession, startSession, saveSession, newSet, programChange, templateEffectiveDefault, buildSession, upgradeSession } from '../actions';
 import type { Session, SessionExercise, SetLog, Exercise, LoadType, DayPlan, PlanItem, Symptom, Draft } from '../lib/types';
 
@@ -541,7 +542,7 @@ function SessionDetail({ id }: { id: string }) {
   const sets = c.data.sets.filter((x) => x.sessionId === id);
   return (
     <div className="sheet-form">
-      <p className="muted">{fmtDate(s.date, { weekday: true, year: true })} · {s.status}{s.finishedAt ? ` · ${Math.round((s.finishedAt - s.startedAt) / 60000)} min` : ''}
+      <p className="muted">{fmtDate(s.date, { weekday: true, year: true })} · {s.status}{(() => { const m = workoutMinutes(s, c.data.sets); return m ? ` · ${m} min` : ''; })()}
         {' '}<button type="button" className="linkbtn" onClick={() => c.openModal({ title: 'Session date', body: () => <SessionDateSheet id={s.id} /> })}>Change date</button></p>
       {s.run && <p>{s.run.kind}: {s.run.minutes ?? '—'} min · {s.run.distance ?? '—'} mi · effort {s.run.effort ?? '—'}</p>}
       {s.exercises.map((se) => {

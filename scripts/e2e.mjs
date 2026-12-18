@@ -1018,12 +1018,13 @@ try {
       const se = (id, ex) => ({ id, exerciseId: ex, sets: 3, repMin: 6, repMax: 10, refNote: '', refWeight: null, skipped: false, done: true, formClean: null, progressionDecision: null, warmups: 0, extraSets: 0, equipment: '' });
       const t0 = Date.now() - 50 * 60000;
       tx.objectStore('sessions').put({ id: 's-exp', date, weekday: 5, title: 'Legs, arms & abs', type: 'lift', programVersionId: null, status: 'finished', startedAt: t0, finishedAt: t0 + 48 * 60000, exercises: [se('a', 'ex-squat'), se('b', 'ex-knee-raise')], drafts: {}, restEndsAt: null, restTotal: 0, run: null, notes: '', updatedAt: Date.now() });
-      const set = (id, seId, ex, i, w, reps, warm = false) => ({ id, sessionId: 's-exp', sessionExerciseId: seId, exerciseId: ex, date, index: i, side: 'both', weight: w, reps, rir: 2, warmup: warm, completedAt: t0 + i, updatedAt: t0 });
+      const set = (id, seId, ex, i, w, reps, warm = false) => ({ id, sessionId: 's-exp', sessionExerciseId: seId, exerciseId: ex, date, index: i, side: 'both', weight: w, reps, rir: 2, warmup: warm, completedAt: t0 + i * 600000, updatedAt: t0 });
       for (const x of [set('w0', 'a', 'ex-squat', 0, 45, 10, true), set('s1', 'a', 'ex-squat', 1, 95, 10), set('s2', 'a', 'ex-squat', 2, 95, 9), set('s3', 'a', 'ex-squat', 3, 100, 8), set('k1', 'b', 'ex-knee-raise', 1, 0, 15), set('k2', 'b', 'ex-knee-raise', 2, 0, 12)]) tx.objectStore('sets').put(x);
       tx.oncomplete = () => { r.result.close(); res(); }; }; }), day);
     await po.reload(); await po.waitForSelector('[data-testid^=page-]'); await tab(po, 'today');
     await po.click('[data-testid=copy-workout]'); await po.waitForTimeout(250);
     const clip = await po.evaluate(() => navigator.clipboard.readText());
+    check('Workout time runs to the last logged set (30 min), not the late Finish tap (48 min)', / · 30 min\n/.test(clip), clip.split('\n')[0]);
     check('Copy workout: one totals line per exercise', clip === '💪 Legs, arms & abs — ' + clip.split(' — ')[1].split('\n')[0] + '\n\nBarbell squat: 3 sets · 95–100 lb · 27 reps\nHanging knee raise: 2 sets · BW · 27 reps\n\nTotal: 5 sets · 54 reps', JSON.stringify(clip));
     // flex card
     await po.click('[data-testid=open-flex]'); await po.waitForTimeout(500);

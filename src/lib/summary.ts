@@ -1,4 +1,4 @@
-import type { AppData, ISODate } from './types';
+import type { AppData, ISODate, Session, SetLog } from './types';
 import { dayTotals, goalOn, liftComparison, weeklyReview, previousSets } from './calc';
 import { addDays, fmtDate } from './dates';
 
@@ -70,6 +70,16 @@ export function weeklySummary(d: AppData, today: ISODate, includeSymptoms: boole
 export const weekRangeLabel = (start: ISODate) => `${fmtDate(start)}–${fmtDate(addDays(start, 6))}`;
 
 /** Shareable workout for a day: one totals line per exercise (sets · weight · reps) and a day total. Warm-ups left out. */
+/** Workout length = start → last logged set (so forgetting to tap Finish doesn't inflate it).
+ *  No sets yet: finished workouts use Finish; ones in progress count the time so far. */
+export function workoutMinutes(s: Session, sets: SetLog[]): number | null {
+  const last = sets.filter((x) => x.sessionId === s.id).reduce((m, x) => Math.max(m, x.completedAt), 0);
+  const end = last > 0 ? last : s.finishedAt ?? (s.status === 'active' ? Date.now() : null);
+  if (end == null) return null;
+  const min = Math.round(Math.max(0, end - s.startedAt) / 60000);
+  return min > 0 ? Math.min(min, 300) : null;
+}
+
 export function workoutSummary(d: AppData, date: ISODate): string | null {
   const sess = d.sessions.filter((s) => s.date === date && s.type !== 'rest');
   if (!sess.length) return null;
@@ -77,7 +87,7 @@ export function workoutSummary(d: AppData, date: ISODate): string | null {
   const lines: string[] = [];
   let allSets = 0, allReps = 0;
   for (const s of sess) {
-    const mins = s.finishedAt ? Math.round((s.finishedAt - s.startedAt) / 60000) : null;
+    const mins = workoutMinutes(s, d.sets);
     lines.push(`💪 ${s.title} — ${fmtDate(date, { weekday: true })}${mins ? ` · ${mins} min` : ''}`, '');
     if (s.run) { lines.push(`${s.run.kind === 'walk' ? 'Walk' : s.run.kind === 'rest' ? 'Rest' : 'Run'}: ${s.run.minutes ?? '—'} min${s.run.distance ? `, ${s.run.distance} mi` : ''}${s.run.effort ? ` · effort ${s.run.effort}/10` : ''}`); }
     for (const ex of s.exercises) {
@@ -121,8 +131,7 @@ export function flexStats(d: AppData, end: ISODate, days: 1 | 7 | 30): FlexStats
     if (prev > 0 && best > prev) prs++;
   }
   const worked = sess.filter((s) => sets.some((x) => x.sessionId === s.id));
-  // finished workouts use their real length; one still in progress counts the time so far (capped at 4 h)
-  const minutes = worked.reduce((m, s) => m + Math.min(240, Math.max(0, ((s.finishedAt ?? (s.status === 'active' ? Date.now() : s.startedAt)) - s.startedAt) / 60000)), 0);
+  const minutes = worked.reduce((m, s) => m + (workoutMinutes(s, d.sets) ?? 0), 0);
   const label = days === 1 ? fmtDate(end, { weekday: true }) : `${fmtDate(start)} – ${fmtDate(end)}`;
   const title = days === 1 ? (worked.map((s) => s.title).join(' + ') || 'Workout') : days === 7 ? 'Last 7 days' : 'Last 30 days';
   return {
