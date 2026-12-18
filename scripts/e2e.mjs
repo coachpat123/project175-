@@ -976,6 +976,16 @@ try {
     check("Today's logged food, workouts and check-ins untouched", JSON.stringify([after.meals, after.sessions, after.sets, after.checkins]) === JSON.stringify([before.meals, before.sessions, before.sets, before.checkins]));
     await pt.reload(); await pt.waitForSelector('[data-testid^=page-]');
     check('Update runs only once', (await dump(pt)).programs.length === after.programs.length);
+    // an in-progress old "Legs & abs" workout gets the new exercises, keeping what was done
+    const old6 = ['squat', 'rdl', 'leg-press', 'leg-curl', 'calf', 'knee-raise'].map((e, i) => ({ id: `se-old${i}`, exerciseId: e, sets: 3, repMin: 8, repMax: 10, refNote: '', refWeight: null, skipped: false, done: i === 0, formClean: null, progressionDecision: null, warmups: 0, extraSets: 0, equipment: '' }));
+    await pt.evaluate((ex) => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => {
+      const tx = r.result.transaction(['meta', 'sessions'], 'readwrite');
+      tx.objectStore('meta').delete('thursday2-session');
+      tx.objectStore('sessions').put({ id: 's-legs-old', date: new Date().toISOString().slice(0, 10), weekday: 4, title: 'Legs & abs', type: 'lift', programVersionId: null, status: 'active', startedAt: Date.now(), finishedAt: null, exercises: ex, drafts: {}, restEndsAt: null, restTotal: 0, run: null, notes: '', updatedAt: Date.now() });
+      tx.oncomplete = () => { r.result.close(); res(); }; }; }), old6);
+    await pt.reload(); await pt.waitForSelector('[data-testid^=page-]');
+    const sx = (await dump(pt)).sessions.find((x) => x.id === 's-legs-old');
+    check('In-progress Legs & abs workout updated to 8 exercises, logged work kept', sx.title === 'Legs, arms & abs' && sx.exercises.length === 8 && sx.exercises[0].id === 'se-old0' && sx.exercises[0].done && sx.exercises.some((e) => e.exerciseId === 'incline-curl') && sx.exercises.some((e) => e.exerciseId === 'oh-cable-ext'));
     await ct.close();
   }
 

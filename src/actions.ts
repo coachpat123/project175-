@@ -1,7 +1,8 @@
 import type { Ctx, Op } from './store';
 import { uid } from './store';
 import type { CheckIn, ISODate, MealEntry, Session, SessionExercise, SetLog, ProgramVersion, Goal } from './lib/types';
-import { planFor, scaleRecipe, programOn } from './lib/calc';
+import { planFor, scaleRecipe, programOn, upgradeSession } from './lib/calc';
+export { upgradeSession };
 import { consumeInventory } from './lib/plan';
 import { localTime, addDays } from './lib/dates';
 

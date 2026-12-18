@@ -7,7 +7,7 @@ import { libraryPackAdditions, refreshSeedEstimates, categorizeOps, guessCategor
 import type { Recipe } from './lib/types';
 import { keyOf, type AppData, type StoreName, type Profile, type Goal, type ISODate } from './lib/types';
 import { localDate, lateNightChoice } from './lib/dates';
-import { goalOn, programOn } from './lib/calc';
+import { goalOn, programOn, upgradeSession } from './lib/calc';
 
 export type Op = { store: StoreName; put?: unknown; del?: string };
 
@@ -171,6 +171,12 @@ export async function bootData(): Promise<AppData> {
     const ops: Op[] = [{ store: 'meta', put: { key: 'thursday2', value: now } }];
     if (cur && cur.days['4']?.title === 'Legs & abs')
       ops.push({ store: 'programs', put: { ...cur, id: `prog-thu2-${now.toString(36)}`, effectiveFrom: today, days: { ...cur.days, '4': THURSDAY_V2 }, note: 'Thursday → legs, arms & abs', createdAt: now } });
+    await write(ops); data = await loadAll();
+  }
+  // The in-progress "Legs & abs" workout gets the new exercises too (logged sets kept).
+  if (!data.meta.some((m) => m.key === 'thursday2-session')) {
+    const ops: Op[] = [{ store: 'meta', put: { key: 'thursday2-session', value: Date.now() } }];
+    for (const s of data.sessions) if (s.status === 'active' && s.title === 'Legs & abs') ops.push({ store: 'sessions', put: upgradeSession(data, s, THURSDAY_V2) });
     await write(ops); data = await loadAll();
   }
   // One-time food batches for devices seeded before they existed. Never duplicates or overwrites.

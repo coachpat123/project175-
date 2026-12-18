@@ -3,7 +3,7 @@ import { useApp, uid, type Op } from '../store';
 import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, cx, Toggle, Scale, TextInput } from './kit';
 import { addDays, fmtDate, weekStart, dayName, weekday, diffDays } from '../lib/dates';
 import { planFor, previousSets, progression, programOn, fmtW } from '../lib/calc';
-import { activeSession, startSession, saveSession, newSet, programChange, templateEffectiveDefault, buildSession } from '../actions';
+import { activeSession, startSession, saveSession, newSet, programChange, templateEffectiveDefault, buildSession, upgradeSession } from '../actions';
 import type { Session, SessionExercise, SetLog, Exercise, LoadType, DayPlan, PlanItem, Symptom, Draft } from '../lib/types';
 
 export const LOAD_LABEL: Record<LoadType, string> = {
@@ -428,6 +428,8 @@ function ActiveSession({ s }: { s: Session }) {
         <div><button type="button" className="datechip" onClick={() => c.openModal({ title: 'Session date', body: () => <SessionDateSheet id={s.id} /> })} data-testid="session-date">
           {fmtDate(s.date, { weekday: true })}{s.date !== c.today ? ' · change' : ''} <Icon name="cal" size={14} /></button>
 <h2>{s.title}</h2>
+          {(() => { const pl = planFor(c.data.programs, c.data.overrides, s.date).plan; return s.type === 'lift' && pl.type === 'lift' && pl.title !== s.title && pl.items.some((i) => !s.exercises.some((x) => x.exerciseId === i.exerciseId)) && (
+            <p className="notice small" data-testid="plan-changed">Your plan for this day is now <b>{pl.title}</b>. <button type="button" className="linkbtn" onClick={() => saveSession(c, upgradeSession(c.latest(), s, pl), [], `Updated to ${pl.title} — logged sets kept`)} data-testid="upgrade-session">Update this workout</button></p>); })()}
           {s.date !== c.today && <p className="warn small" data-testid="date-warn">Logging to {fmtDate(s.date, { weekday: true })}, not today. <button type="button" className="linkbtn" onClick={() => moveSessionDate(c, s.id, c.today)} data-testid="move-to-today">Move to today</button></p>}
           <span className="k" data-testid="working-count">{s.type === 'lift' ? `${working} working sets · ` : ''}workout time {mmss((tick - s.startedAt) / 1000)}</span></div>
         <Btn kind="primary" onClick={finish} testid="finish">Finish</Btn>

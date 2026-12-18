@@ -1,6 +1,6 @@
 import type {
   AppData, CheckIn, Goal, ISODate, MealEntry, ProgramVersion, RecipeVersion, ScheduleOverride, Session, SetLog,
-  Ingredient, DayPlan,
+  Ingredient, DayPlan, SessionExercise,
 } from './types';
 import { addDays, diffDays, range, weekStart, weekday } from './dates';
 
@@ -190,6 +190,23 @@ export function pushWorkout(programs: ProgramVersion[], overrides: ScheduleOverr
     carry = here.weekday; carryTitle = here.plan.title;
   }
   return { ops, moves, dropped: carryTitle };
+}
+
+/** Bring an in-progress workout up to the current plan: keeps every logged set and setting,
+ *  updates targets, adds new exercises, keeps any extras you added yourself. */
+export function upgradeSession(d: AppData, s: Session, plan: DayPlan): Session {
+  const left = [...s.exercises];
+  const exercises: SessionExercise[] = plan.items.map((i) => {
+    const at = left.findIndex((x) => x.exerciseId === i.exerciseId);
+    const cur = at >= 0 ? left.splice(at, 1)[0] : null;
+    const ex = d.exercises.find((e) => e.id === i.exerciseId);
+    return cur
+      ? { ...cur, sets: Math.max(cur.sets, i.sets), repMin: i.repMin, repMax: i.repMax, refNote: i.refNote, refWeight: cur.refWeight ?? i.refWeight }
+      : { id: `se-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, exerciseId: i.exerciseId, sets: i.sets, repMin: i.repMin, repMax: i.repMax, refNote: i.refNote, refWeight: i.refWeight,
+          skipped: false, done: false, formClean: null, progressionDecision: null, warmups: 0, extraSets: 0,
+          equipment: ex ? [ex.machineName, ex.grip, ex.seat].filter(Boolean).join(' · ') : '' };
+  });
+  return { ...s, title: plan.title, exercises: [...exercises, ...left], updatedAt: Date.now() };
 }
 
 /* ---------------- Shopping list ---------------- */
