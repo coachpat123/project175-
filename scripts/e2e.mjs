@@ -971,13 +971,14 @@ try {
     const after = await dump(pt);
     const latest = after.programs.sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : a.effectiveFrom > b.effectiveFrom ? -1 : b.createdAt - a.createdAt))[0];
     check('Thursday becomes Legs, arms & abs with 8 exercises', latest.days['4'].title === 'Legs, arms & abs' && latest.days['4'].items.length === 8 && latest.effectiveFrom === TODAY);
+    check('Every Thursday exercise links to a real exercise', latest.days['4'].items.every((i) => after.exercises.some((e) => e.id === i.exerciseId)), latest.days['4'].items.map((i) => i.exerciseId).join());
     check('Other days are unchanged', ['1', '2', '5', '6'].every((k) => JSON.stringify(latest.days[k]) === JSON.stringify(before.programs[0].days[k])));
     check('Older program kept for past dates', after.programs.length === before.programs.length + 1);
     check("Today's logged food, workouts and check-ins untouched", JSON.stringify([after.meals, after.sessions, after.sets, after.checkins]) === JSON.stringify([before.meals, before.sessions, before.sets, before.checkins]));
     await pt.reload(); await pt.waitForSelector('[data-testid^=page-]');
     check('Update runs only once', (await dump(pt)).programs.length === after.programs.length);
     // an in-progress old "Legs & abs" workout gets the new exercises, keeping what was done
-    const old6 = ['squat', 'rdl', 'leg-press', 'leg-curl', 'calf', 'knee-raise'].map((e, i) => ({ id: `se-old${i}`, exerciseId: e, sets: 3, repMin: 8, repMax: 10, refNote: '', refWeight: null, skipped: false, done: i === 0, formClean: null, progressionDecision: null, warmups: 0, extraSets: 0, equipment: '' }));
+    const old6 = ['squat', 'rdl', 'leg-press', 'leg-curl', 'calf', 'knee-raise'].map((e, i) => ({ id: `se-old${i}`, exerciseId: `ex-${e}`, sets: 3, repMin: 8, repMax: 10, refNote: '', refWeight: null, skipped: false, done: i === 0, formClean: null, progressionDecision: null, warmups: 0, extraSets: 0, equipment: '' }));
     await pt.evaluate((ex) => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => {
       const tx = r.result.transaction(['meta', 'sessions'], 'readwrite');
       tx.objectStore('meta').delete('thursday2-session');
@@ -985,7 +986,23 @@ try {
       tx.oncomplete = () => { r.result.close(); res(); }; }; }), old6);
     await pt.reload(); await pt.waitForSelector('[data-testid^=page-]');
     const sx = (await dump(pt)).sessions.find((x) => x.id === 's-legs-old');
-    check('In-progress Legs & abs workout updated to 8 exercises, logged work kept', sx.title === 'Legs, arms & abs' && sx.exercises.length === 8 && sx.exercises[0].id === 'se-old0' && sx.exercises[0].done && sx.exercises.some((e) => e.exerciseId === 'incline-curl') && sx.exercises.some((e) => e.exerciseId === 'oh-cable-ext'));
+    const exIds = new Set((await dump(pt)).exercises.map((e) => e.id));
+    check('In-progress Legs & abs workout updated to 8 exercises, logged work kept', sx.title === 'Legs, arms & abs' && sx.exercises.length === 8 && sx.exercises[0].id === 'se-old0' && sx.exercises[0].done && sx.exercises.some((e) => e.exerciseId === 'ex-incline-curl') && sx.exercises.some((e) => e.exerciseId === 'ex-oh-cable-ext'));
+    check('No "missing exercise" entries in the workout', sx.exercises.every((e) => exIds.has(e.exerciseId)));
+    // repair: a workout + program broken by the first version of the update (ids without ex-)
+    const phantom = ['squat', 'rdl', 'leg-press', 'calf', 'leg-curl', 'incline-curl', 'oh-cable-ext', 'knee-raise'].map((e, i) => ({ ...old6[0], id: `se-ph${i}`, exerciseId: e, done: false }));
+    await pt.evaluate(([ex, prog]) => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => {
+      const tx = r.result.transaction(['meta', 'sessions', 'programs'], 'readwrite');
+      tx.objectStore('meta').delete('thursday3-repair');
+      tx.objectStore('sessions').put({ id: 's-legs-broken', date: new Date().toISOString().slice(0, 10), weekday: 4, title: 'Legs, arms & abs', type: 'lift', programVersionId: null, status: 'active', startedAt: Date.now(), finishedAt: null, exercises: ex, drafts: {}, restEndsAt: null, restTotal: 0, run: null, notes: '', updatedAt: Date.now() });
+      tx.objectStore('programs').put({ ...prog, days: { ...prog.days, '4': { ...prog.days['4'], items: prog.days['4'].items.map((i) => ({ ...i, exerciseId: i.exerciseId.replace(/^ex-/, '') })) } } });
+      tx.oncomplete = () => { r.result.close(); res(); }; }; }), [[...phantom, ...old6], latest]);
+    await pt.reload(); await pt.waitForSelector('[data-testid^=page-]');
+    const rd = await dump(pt); const rs = rd.sessions.find((x) => x.id === 's-legs-broken'); const rp = rd.programs.find((x) => x.id === latest.id);
+    check('Repair: broken workout rebuilt to 8 real exercises, logged work kept', rs.exercises.length === 8 && rs.exercises.every((e) => exIds.has(e.exerciseId)) && rs.exercises.find((e) => e.id === 'se-old0')?.done === true, rs.exercises.map((e) => e.exerciseId).join());
+    check('Repair: Thursday plan links to real exercises again', rp.days['4'].items.every((i) => exIds.has(i.exerciseId)));
+    await tab(pt, 'train');
+    check('No "Missing exercise definition" on screen', await pt.locator('text=Missing exercise definition').count() === 0);
     await ct.close();
   }
 

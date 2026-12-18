@@ -61,6 +61,9 @@ export const THURSDAY_V2: DayPlan = { title: 'Legs, arms & abs', type: 'lift', i
   pi('incline-curl', 2, 10, 15, 'Pick a weight you can control', null), pi('oh-cable-ext', 2, 10, 15, 'Pick a weight you can control', null),
   pi('knee-raise', 3, 10, 15, 'Body weight', null)] };
 
+/** THURSDAY_V2 with stored exercise ids (ex-…), for use on a device's program and sessions. */
+export const THURSDAY_V2_STORED: DayPlan = { ...THURSDAY_V2, items: THURSDAY_V2.items.map((i) => ({ ...i, exerciseId: `ex-${i.exerciseId}` })) };
+
 export const SEED_DAYS: Record<string, DayPlan> = {
   '1': { title: 'Chest, biceps & abs', type: 'lift', items: [
     pi('bench', 3, 6, 8, '125–135', 125), pi('incline-db', 3, 8, 12, '35–45 each', 35), pi('preacher', 3, 8, 12, '15–25 each', 15),

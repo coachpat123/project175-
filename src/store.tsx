@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from './lib/db';
 import { getSession, syncNow, queueRestore, resumeTracking, type Session } from './lib/sync';
-import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises, THURSDAY_V2 } from './lib/seed';
+import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises, THURSDAY_V2_STORED } from './lib/seed';
 import { planPackAdditions, planPackActivate, mugPackAdditions, CATEGORY_BY_ID } from './lib/plan';
 import { libraryPackAdditions, refreshSeedEstimates, categorizeOps, guessCategory, personalAdditions } from './lib/library';
 import type { Recipe } from './lib/types';
@@ -170,13 +170,34 @@ export async function bootData(): Promise<AppData> {
     const cur = programOn(data.programs, today);
     const ops: Op[] = [{ store: 'meta', put: { key: 'thursday2', value: now } }];
     if (cur && cur.days['4']?.title === 'Legs & abs')
-      ops.push({ store: 'programs', put: { ...cur, id: `prog-thu2-${now.toString(36)}`, effectiveFrom: today, days: { ...cur.days, '4': THURSDAY_V2 }, note: 'Thursday → legs, arms & abs', createdAt: now } });
+      ops.push({ store: 'programs', put: { ...cur, id: `prog-thu2-${now.toString(36)}`, effectiveFrom: today, days: { ...cur.days, '4': THURSDAY_V2_STORED }, note: 'Thursday → legs, arms & abs', createdAt: now } });
     await write(ops); data = await loadAll();
   }
   // The in-progress "Legs & abs" workout gets the new exercises too (logged sets kept).
   if (!data.meta.some((m) => m.key === 'thursday2-session')) {
     const ops: Op[] = [{ store: 'meta', put: { key: 'thursday2-session', value: Date.now() } }];
-    for (const s of data.sessions) if (s.status === 'active' && s.title === 'Legs & abs') ops.push({ store: 'sessions', put: upgradeSession(data, s, THURSDAY_V2) });
+    for (const s of data.sessions) if (s.status === 'active' && s.title === 'Legs & abs') ops.push({ store: 'sessions', put: upgradeSession(data, s, THURSDAY_V2_STORED) });
+    await write(ops); data = await loadAll();
+  }
+  // Repair (Dec 18): the Thursday update used exercise ids without the stored "ex-" prefix, which showed
+  // "Missing exercise definition" cards. Fix the program, and rebuild affected workouts keeping every logged set.
+  if (!data.meta.some((m) => m.key === 'thursday3-repair')) {
+    const known = new Set(data.exercises.map((e) => e.id));
+    const fixId = (id: string) => (!known.has(id) && known.has(`ex-${id}`) ? `ex-${id}` : id);
+    const ops: Op[] = [{ store: 'meta', put: { key: 'thursday3-repair', value: Date.now() } }];
+    for (const p of data.programs) {
+      const days = Object.fromEntries(Object.entries(p.days).map(([k, v]) => [k, { ...v, items: v.items.map((i) => ({ ...i, exerciseId: fixId(i.exerciseId) })) }]));
+      if (JSON.stringify(days) !== JSON.stringify(p.days)) ops.push({ store: 'programs', put: { ...p, days } });
+    }
+    for (const s of data.sessions) {
+      const broken = s.exercises.filter((x) => !known.has(x.exerciseId));
+      if (!broken.length) continue;
+      const logged = new Set(data.sets.filter((x) => x.sessionId === s.id).map((x) => x.sessionExerciseId));
+      // drop the broken copies (nothing can be logged on them), then merge the plan back in by stored id
+      const kept = s.exercises.filter((x) => known.has(x.exerciseId) || logged.has(x.id));
+      const fixed = { ...s, exercises: kept };
+      ops.push({ store: 'sessions', put: s.title === THURSDAY_V2_STORED.title ? upgradeSession(data, fixed, THURSDAY_V2_STORED) : fixed });
+    }
     await write(ops); data = await loadAll();
   }
   // One-time food batches for devices seeded before they existed. Never duplicates or overwrites.
