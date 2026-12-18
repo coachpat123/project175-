@@ -460,3 +460,11 @@ small.ok { color: var(--ac); }
 .sheet.full { padding-top: env(safe-area-inset-top, 0px); }
 .sheet.full .sheet-h { position: sticky; top: 0; z-index: 2; background: inherit; }
 .sheet-done { margin-top: 8px; padding-bottom: env(safe-area-inset-bottom, 0px); }
+.flex-stage { position: relative; }
+.flex-empty { position: absolute; inset: 0; border-radius: 14px; border: 1.5px dashed rgba(255,255,255,.35); background: rgba(11,12,14,.55); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: inherit; font-weight: 700; }
+.flex-empty small { font-weight: 500; color: rgba(255,255,255,.75); font-size: .75rem; }
+.flex-rec { position: absolute; left: 10px; right: 10px; bottom: 10px; background: rgba(0,0,0,.65); border-radius: 10px; padding: 6px 10px 8px; color: #fff; font-size: .8125rem; font-weight: 700; overflow: hidden; }
+.flex-rec span { color: #ff5d5d; }
+.flex-rec i { display: block; height: 4px; margin-top: 6px; background: var(--ac); border-radius: 2px; transition: width .1s linear; }
+.flex-vthumb { background: linear-gradient(135deg, #1b2a4a, #3a1a5a) !important; color: #fff; font-size: 20px; display: flex !important; align-items: center; justify-content: center; gap: 6px; }
+.flex-vthumb small { font-size: .75rem; opacity: .8; }

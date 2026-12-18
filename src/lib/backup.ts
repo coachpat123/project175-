@@ -13,7 +13,8 @@ export interface BackupFile {
 }
 
 export function buildBackup(d: AppData, includePhotos: boolean, now = Date.now()): BackupFile {
-  const data = { ...d, photos: includePhotos ? d.photos : [] };
+  // flex-card backgrounds/videos are device-only and can be large; they're not part of backups
+  const data = { ...d, photos: includePhotos ? d.photos : [], meta: d.meta.filter((m) => m.key !== 'flexBgs' && m.key !== 'flexVids') };
   return { app: APP_ID, schemaVersion: SCHEMA_VERSION, exportedAt: new Date(now).toISOString(), includesPhotos: includePhotos, data };
 }
 

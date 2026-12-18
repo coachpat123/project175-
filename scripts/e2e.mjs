@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 // End-to-end walkthrough of the brief's definition-of-done scenarios at iPhone width (390 px).
 // Usage: npm run build && node scripts/e2e.mjs   (starts its own static server on port 5199)
 import { chromium, devices } from 'playwright';
@@ -1064,6 +1065,31 @@ try {
     check('Save downloads a PNG', /cryptofit-.*-7d\.png$/.test(dl.suggestedFilename()));
     await po.click('[data-testid=flex-ratio-3x2]'); await po.click('[data-testid=flex-align-left]'); await po.click('[data-testid=flex-period-1]'); await po.click('[data-testid=flex-bg-midnight]'); await po.waitForTimeout(300);
     await po.locator('[data-testid=flex-canvas]').screenshot({ path: `${SHOTS}/27-flex-midnight.png` });
+    // video mode
+    await po.click('[data-testid=flex-mode-video]'); await po.waitForTimeout(300);
+    check('Video mode shows an "add a video" prompt until one is uploaded', await po.locator('[data-testid=flex-video-empty]').count() === 1 && await po.locator('[data-testid=flex-video-make]').isDisabled());
+    await po.setInputFiles('[data-testid=flex-video-file]', { name: 'bad.mp4', mimeType: 'video/mp4', buffer: fs.readFileSync('/home/claude/fixtures/bad.mp4') }); await po.waitForTimeout(1500);
+    check('Videos the phone cannot play are refused', await po.locator('[data-testid=flex-video-pick]').count() === 0);
+    await po.setInputFiles('[data-testid=flex-video-file]', '/home/claude/fixtures/clip.webm'); await po.waitForTimeout(1500);
+    check('Uploaded video is added (1/3) and drawn behind the stats', await po.locator('[data-testid=flex-video-pick]').count() === 1 && /Video 1\/3/.test(await text(po, '[data-testid=flex-video-upload]')) && await po.locator('[data-testid=flex-video-empty]').count() === 0);
+    const vdims = await dims();
+    check('Video card renders at 1080p (1620×1080 for 3:2)', JSON.stringify(vdims) === '[1620,1080]', JSON.stringify(vdims));
+    const frameA = await po.evaluate(() => document.querySelector('[data-testid=flex-canvas]').toDataURL('image/jpeg', 0.3).length);
+    await po.waitForTimeout(700);
+    const frameB = await po.evaluate(() => document.querySelector('[data-testid=flex-canvas]').toDataURL('image/jpeg', 0.3).length);
+    check('Video background is playing (frames change)', frameA !== frameB);
+    await po.locator('[data-testid=flex-canvas]').screenshot({ path: `${SHOTS}/28-flex-video.png` });
+    const vmeta = (await dump(po)).meta.find((m) => m.key === 'flexVids');
+    check('Video kept on this device only', !!vmeta && vmeta.value.length === 1);
+    await po.click('[data-testid=flex-video-make]'); await po.waitForTimeout(400);
+    check('Making a video shows recording progress', await po.locator('[data-testid=flex-rec]').count() === 1);
+    await po.waitForSelector('[data-testid=flex-video-share]', { timeout: 20000 });
+    check('Finished clip is ready to share', /Share video \(\d/.test(await text(po, '[data-testid=flex-video-share]')));
+    const [vdl] = await Promise.all([po.waitForEvent('download'), po.click('[data-testid=flex-video-download]')]);
+    const vpath = await vdl.path(); const vsize = fs.statSync(vpath).size;
+    check('Saved clip is a real video file', /cryptofit-.*\.(webm|mp4)$/.test(vdl.suggestedFilename()) && vsize > 20000, `${vdl.suggestedFilename()} ${vsize}`);
+    await po.click('[data-testid=flex-mode-static]'); await po.waitForTimeout(200);
+    check('Switching back to Static keeps the photo backgrounds', await po.locator('[data-testid=flex-bg-upload]').count() === 1);
     await po.click('[data-testid=sheet-done]'); await po.waitForTimeout(200);
     check('Done closes the flex card', await po.locator('[data-testid=flex-sheet]').count() === 0);
     check('No runtime errors exporting a workout', po.errors.length === 0, po.errors.slice(0, 2).join(' | '));
