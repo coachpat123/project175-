@@ -1038,7 +1038,25 @@ try {
     check('Images over 2.9 MB are refused', /max is 2\.9 MB/.test(await po.locator('.toast').last().innerText().catch(() => '')) && await po.locator('[data-testid=flex-bg-upload]').count() === 0);
     await po.setInputFiles('[data-testid=flex-file]', '/home/claude/fixtures/bg.jpg'); await po.waitForTimeout(800);
     check('Uploaded background is added and selected', await po.locator('[data-testid=flex-bg-upload]').count() === 1 && /Upload 1\/10/.test(await text(po, '[data-testid=flex-upload]')));
+    check('Photo controls appear for your own background', await po.locator('[data-testid=flex-pos]').count() === 1);
+    const cvb = await po.locator('[data-testid=flex-canvas]').boundingBox();
+    await po.mouse.move(cvb.x + cvb.width / 2, cvb.y + cvb.height / 2); await po.mouse.down();
+    await po.mouse.move(cvb.x + cvb.width / 2 - 60, cvb.y + cvb.height / 2, { steps: 6 }); await po.mouse.up(); await po.waitForTimeout(300);
+    let posNow = (await dump(po)).meta.find((m) => m.key === 'flexBgs').value[0].pos;
+    check('Dragging the photo moves it and the spot is saved', !!posNow && posNow.cx > 0.55 && Math.abs(posNow.cy - 0.5) < 0.01, JSON.stringify(posNow));
+    await po.locator('[data-testid=flex-zoom]').fill('2'); await po.waitForTimeout(300);
+    posNow = (await dump(po)).meta.find((m) => m.key === 'flexBgs').value[0].pos;
+    check('Zoom slider zooms the photo and is saved', posNow.z === 2, JSON.stringify(posNow));
     await po.locator('[data-testid=flex-canvas]').screenshot({ path: `${SHOTS}/26-flex-photo-story.png` });
+    await po.click('[data-testid=flex-pos-reset]'); await po.waitForTimeout(250);
+    posNow = (await dump(po)).meta.find((m) => m.key === 'flexBgs').value[0].pos;
+    check('Reset puts the photo back to auto placement', posNow.cx === 0.5 && posNow.z === 1);
+    await po.click('[data-testid=flex-copy]'); await po.waitForTimeout(400);
+    check('Copy shows "Copied" on the button and a message above the sheet', /Copied/.test(await text(po, '[data-testid=flex-copy]')) && await po.locator('.toast-top .toast', { hasText: 'Image copied' }).first().isVisible());
+    const hdr = await po.evaluate(() => { const s = document.querySelector('.sheet.full'); return s ? getComputedStyle(s).paddingTop : 'none'; });
+    check('Full-screen sheet reserves space for the status bar and has a Done button', hdr !== 'none' && await po.locator('[data-testid=sheet-done]').count() === 1);
+    await po.waitForTimeout(2000);
+    check('Copied state resets after a moment', !/Copied/.test(await text(po, '[data-testid=flex-copy]')));
     const metaBg = (await dump(po)).meta.find((m) => m.key === 'flexBgs');
     check('Background kept on this device (not synced store)', !!metaBg && metaBg.value.length === 1);
     await po.click('[data-testid=flex-period-7]'); await po.waitForTimeout(300);
@@ -1046,6 +1064,8 @@ try {
     check('Save downloads a PNG', /cryptofit-.*-7d\.png$/.test(dl.suggestedFilename()));
     await po.click('[data-testid=flex-ratio-3x2]'); await po.click('[data-testid=flex-align-left]'); await po.click('[data-testid=flex-period-1]'); await po.click('[data-testid=flex-bg-midnight]'); await po.waitForTimeout(300);
     await po.locator('[data-testid=flex-canvas]').screenshot({ path: `${SHOTS}/27-flex-midnight.png` });
+    await po.click('[data-testid=sheet-done]'); await po.waitForTimeout(200);
+    check('Done closes the flex card', await po.locator('[data-testid=flex-sheet]').count() === 0);
     check('No runtime errors exporting a workout', po.errors.length === 0, po.errors.slice(0, 2).join(' | '));
     await co.close();
   }

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { AppCtx, useAppState, useApp, useToasts } from './store';
 import type { AppData } from './lib/types';
-import { Icon, cx } from './ui/kit';
+import { Icon, Btn, cx } from './ui/kit';
 import { Today, LateNightBanner } from './ui/Today';
 import { Train, RestBar } from './ui/Train';
 import { Eat } from './ui/Eat';
@@ -60,8 +60,9 @@ function Modal() {
     <div className="scrim" onClick={(e: { target: unknown; currentTarget: unknown }) => { if (e.target === e.currentTarget) c.closeModal(); }}>
       <div className={c.modal.full ? "sheet full" : "sheet"} role="dialog" aria-modal="true" aria-label={c.modal.title} ref={ref} data-testid="sheet">
         <header className="sheet-h"><h2>{c.modal.title}</h2><button type="button" className="iconbtn" aria-label="Close" onClick={c.closeModal} data-testid="sheet-close"><Icon name="x" /></button></header>
-        <div className="sheet-b">{c.modal.body()}</div>
+        <div className="sheet-b">{c.modal.body()}{c.modal.full && <div className="sheet-done"><Btn block onClick={c.closeModal} testid="sheet-done">Done</Btn></div>}</div>
       </div>
+      <div className="toast-top"><Toasts /></div>
     </div>
   );
 }
@@ -94,7 +95,7 @@ function Offline() {
 export function App({ initial }: { initial: AppData }) {
   const ctx = useAppState(initial);
   if (ctx.data.meta.find((m) => m.key === 'onboarding')?.value === 'pending') {
-    return <AppCtx.Provider value={ctx}><SaveError /><Onboarding /><div className="dock"><Toasts /></div><Modal /></AppCtx.Provider>;
+    return <AppCtx.Provider value={ctx}><SaveError /><Onboarding /><div className="dock">{!ctx.modal && <Toasts />}</div><Modal /></AppCtx.Provider>;
   }
   return (
     <AppCtx.Provider value={ctx}>
@@ -110,7 +111,7 @@ export function App({ initial }: { initial: AppData }) {
           {ctx.tab === 'progress' && <Progress />}
           {ctx.tab === 'plan' && <Plan />}
         </main>
-        <div className="dock"><RestBar /><ResumePill /><Toasts /></div>
+        <div className="dock"><RestBar /><ResumePill />{!ctx.modal && <Toasts />}</div>
         <Modal />
       </div>
     </AppCtx.Provider>

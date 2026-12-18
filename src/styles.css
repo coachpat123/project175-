@@ -448,3 +448,15 @@ small.ok { color: var(--ac); }
 .pre-mint { background: linear-gradient(135deg, #063b2a, #1fbf75); }
 .flex-acts { display: flex; gap: 8px; }
 .flex-acts button { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--tx); display: grid; place-items: center; }
+/* toasts over open sheets */
+.toast-top { position: fixed; z-index: 60; top: calc(env(safe-area-inset-top, 0px) + 10px); left: 10px; right: 10px; max-width: 520px; margin: 0 auto; pointer-events: none; }
+.toast-top .toast { pointer-events: auto; }
+.flex-canvas.movable { touch-action: none; cursor: grab; }
+.flex-pos { display: flex; flex-direction: column; gap: 4px; }
+.flex-zoom { display: flex; align-items: center; gap: 12px; }
+.flex-zoom input[type=range] { flex: 1; accent-color: var(--ac); min-height: 32px; }
+.flex-acts button.done { width: auto; padding: 0 14px; border-radius: 999px; gap: 6px; display: flex; align-items: center; background: var(--ok, #2fbf71); border-color: transparent; color: #fff; font-weight: 700; font-size: .875rem; animation: up .15s ease-out; }
+/* full-screen sheets: keep the header (and close button) below the iPhone status bar / Dynamic Island */
+.sheet.full { padding-top: env(safe-area-inset-top, 0px); }
+.sheet.full .sheet-h { position: sticky; top: 0; z-index: 2; background: inherit; }
+.sheet-done { margin-top: 8px; padding-bottom: env(safe-area-inset-bottom, 0px); }

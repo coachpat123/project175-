@@ -121,7 +121,8 @@ export function flexStats(d: AppData, end: ISODate, days: 1 | 7 | 30): FlexStats
     if (prev > 0 && best > prev) prs++;
   }
   const worked = sess.filter((s) => sets.some((x) => x.sessionId === s.id));
-  const minutes = worked.reduce((m, s) => m + (s.finishedAt ? Math.max(0, (s.finishedAt - s.startedAt) / 60000) : 0), 0);
+  // finished workouts use their real length; one still in progress counts the time so far (capped at 4 h)
+  const minutes = worked.reduce((m, s) => m + Math.min(240, Math.max(0, ((s.finishedAt ?? (s.status === 'active' ? Date.now() : s.startedAt)) - s.startedAt) / 60000)), 0);
   const label = days === 1 ? fmtDate(end, { weekday: true }) : `${fmtDate(start)} – ${fmtDate(end)}`;
   const title = days === 1 ? (worked.map((s) => s.title).join(' + ') || 'Workout') : days === 7 ? 'Last 7 days' : 'Last 30 days';
   return {
