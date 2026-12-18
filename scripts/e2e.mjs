@@ -1006,6 +1006,30 @@ try {
     await ct.close();
   }
 
+  /* ---------- 8o. Copy / share the day's workout ---------- */
+  {
+    const { ctx: co, page: po } = await newPage({ permissions: ['clipboard-read', 'clipboard-write'] });
+    await openApp(po);
+    check('No workout export button before any sets are logged', await po.locator('[data-testid=copy-workout]').count() === 0);
+    const day = await po.evaluate(() => new Date().toLocaleDateString('en-CA'));
+    await po.evaluate((date) => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => {
+      const tx = r.result.transaction(['sessions', 'sets'], 'readwrite');
+      const se = (id, ex) => ({ id, exerciseId: ex, sets: 3, repMin: 6, repMax: 10, refNote: '', refWeight: null, skipped: false, done: true, formClean: null, progressionDecision: null, warmups: 0, extraSets: 0, equipment: '' });
+      const t0 = Date.now() - 50 * 60000;
+      tx.objectStore('sessions').put({ id: 's-exp', date, weekday: 5, title: 'Legs, arms & abs', type: 'lift', programVersionId: null, status: 'finished', startedAt: t0, finishedAt: t0 + 48 * 60000, exercises: [se('a', 'ex-squat'), se('b', 'ex-knee-raise')], drafts: {}, restEndsAt: null, restTotal: 0, run: null, notes: '', updatedAt: Date.now() });
+      const set = (id, seId, ex, i, w, reps, warm = false) => ({ id, sessionId: 's-exp', sessionExerciseId: seId, exerciseId: ex, date, index: i, side: 'both', weight: w, reps, rir: 2, warmup: warm, completedAt: t0 + i, updatedAt: t0 });
+      for (const x of [set('w0', 'a', 'ex-squat', 0, 45, 10, true), set('s1', 'a', 'ex-squat', 1, 95, 10), set('s2', 'a', 'ex-squat', 2, 95, 9), set('s3', 'a', 'ex-squat', 3, 100, 8), set('k1', 'b', 'ex-knee-raise', 1, 0, 15), set('k2', 'b', 'ex-knee-raise', 2, 0, 12)]) tx.objectStore('sets').put(x);
+      tx.oncomplete = () => { r.result.close(); res(); }; }; }), day);
+    await po.reload(); await po.waitForSelector('[data-testid^=page-]'); await tab(po, 'today');
+    await po.click('[data-testid=copy-workout]'); await po.waitForTimeout(250);
+    const clip = await po.evaluate(() => navigator.clipboard.readText());
+    check('Copy workout: title, each set weight × reps', /💪 Legs, arms & abs — .* · 48 min/.test(clip) && /Barbell squat\nSet 1: 95 lb × 10\nSet 2: 95 lb × 9\nSet 3: 100 lb × 8\nTotal: 3 sets · 27 reps · 2,605 lb/.test(clip), clip);
+    check('Body-weight sets show BW and warm-ups are left out', /Set 1: BW × 15\nSet 2: BW × 12\nTotal: 2 sets · 27 reps\n/.test(clip) && !/45 lb/.test(clip));
+    check('Workout total line', /Workout total: 5 sets · 54 reps · 2,605 lb moved$/.test(clip));
+    check('No runtime errors exporting a workout', po.errors.length === 0, po.errors.slice(0, 2).join(' | '));
+    await co.close();
+  }
+
   /* ---------- 9. Tabs, layout, dead buttons ---------- */
   {
     const { ctx: c7, page: p7 } = await newPage();

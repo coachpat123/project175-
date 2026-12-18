@@ -5,7 +5,7 @@ import { addDays, fmtDate, fmtClock, weekday, diffDays } from '../lib/dates';
 import { dayTotals, remaining, latestWeight, trailingAverage, weighIns, planFor, pushWorkout, sleepFromTimes, type Macro } from '../lib/calc';
 import type { CheckIn } from '../lib/types';
 import { saveCheckin, startSession, activeSession, logRecipe } from '../actions';
-import { todaySummary } from '../lib/summary';
+import { todaySummary, workoutSummary } from '../lib/summary';
 import { EntrySheet } from './Eat';
 import { WorkoutPicker } from './Train';
 import { AddFoodButtons } from './FoodFlow';
@@ -373,7 +373,22 @@ export function Today() {
       <RecentMeals />
       <Supplements />
       <DailyStats />
+      <WorkoutExport date={c.activeDate} />
       <Btn kind="ghost" block onClick={copy} testid="copy-today"><Icon name="copy" /> Copy today</Btn>
+    </div>
+  );
+}
+
+/** One tap: copy the day's workout (sets · weight · reps · totals) or send it through the share sheet. */
+export function WorkoutExport({ date }: { date: string }) {
+  const c = useApp();
+  const text = workoutSummary(c.data, date);
+  if (!text) return null;
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  return (
+    <div className={canShare ? 'row2' : undefined} data-testid="workout-export">
+      <Btn kind="primary" block onClick={async () => { const ok = await copyText(text); c.toast({ text: ok ? 'Workout copied — paste it anywhere' : 'Copy failed', error: !ok }); }} testid="copy-workout"><Icon name="copy" /> Copy workout</Btn>
+      {canShare && <Btn block onClick={() => navigator.share({ text }).catch(() => {})} testid="share-workout">Share…</Btn>}
     </div>
   );
 }

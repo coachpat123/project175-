@@ -3,6 +3,7 @@ import { useApp, uid, type Op } from '../store';
 import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, cx, Toggle, Scale, TextInput } from './kit';
 import { addDays, fmtDate, weekStart, dayName, weekday, diffDays } from '../lib/dates';
 import { planFor, previousSets, progression, programOn, fmtW } from '../lib/calc';
+import { WorkoutExport } from './Today';
 import { activeSession, startSession, saveSession, newSet, programChange, templateEffectiveDefault, buildSession, upgradeSession } from '../actions';
 import type { Session, SessionExercise, SetLog, Exercise, LoadType, DayPlan, PlanItem, Symptom, Draft } from '../lib/types';
 
@@ -438,6 +439,7 @@ function ActiveSession({ s }: { s: Session }) {
         <ExerciseBlock key={se.id} s={s} se={se} idx={i} open={shown === se.id} setOpen={(b) => setOpenId(b ? se.id : '__none')} onDone={() => { setOpenId(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
       ))}
       {s.type === 'lift' && <Btn block onClick={addEx} testid="add-exercise"><Icon name="plus" /> Add exercise</Btn>}
+      <WorkoutExport date={s.date} />
       <Btn block kind="ghost" onClick={discard}>Discard session</Btn>
       {fab && <button type="button" className={cx('fab', s.restEndsAt != null && s.restEndsAt > tick && 'raised')} onClick={fab.act} data-testid="fab" aria-label={`${fab.label}: ${fab.sub}`}>
         <span><b>{fab.label}</b><small>{fab.sub}</small></span><Icon name={fab.icon} size={26} /></button>}
