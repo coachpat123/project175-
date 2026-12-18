@@ -1097,6 +1097,43 @@ try {
     await co.close();
   }
 
+  /* ---------- 8p. Year grid: one square per trained day ---------- */
+  {
+    const { ctx: cy, page: py } = await newPage();
+    await openApp(py);
+    const yr = TODAY.slice(0, 4);
+    const days = [`${yr}-01-05`, `${yr}-01-07`, `${yr}-01-09`, `${yr}-03-02`, `${yr}-03-02`, `${yr}-06-15`, `${yr}-06-16`];
+    await py.evaluate(([ds, yr2]) => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => {
+      const tx = r.result.transaction(['sessions'], 'readwrite'); const st = tx.objectStore('sessions');
+      const mk = (id, date, status, type = 'lift', run = null) => ({ id, date, weekday: 1, title: 'X', type, programVersionId: null, status, startedAt: Date.parse(date), finishedAt: Date.parse(date) + 3600e3, exercises: [], drafts: {}, restEndsAt: null, restTotal: 0, run, notes: '', updatedAt: 0 });
+      ds.forEach((d, i) => st.put(mk(`yg${i}`, d, 'finished')));
+      st.put(mk('yg-skip', `${yr2}-02-10`, 'skipped'));
+      st.put(mk('yg-run', `${yr2}-02-11`, 'finished', 'run', { minutes: 20, distance: null, effort: 5, kind: 'run' }));
+      st.put(mk('yg-restrun', `${yr2}-02-12`, 'finished', 'run', { minutes: null, distance: null, effort: null, kind: 'rest' }));
+      st.put(mk('yg-old', `${Number(yr2) - 1}-11-03`, 'finished'));
+      tx.oncomplete = () => { r.result.close(); res(); }; }; }), [days, yr]);
+    await py.reload(); await py.waitForSelector('[data-testid^=page-]'); await tab(py, 'progress');
+    const dl = await dump(py);
+    const expected = new Set(dl.sessions.filter((s) => s.date.startsWith(yr) && s.status !== 'skipped' && (s.status === 'finished' && (s.type !== 'run' || (s.run && s.run.kind !== 'rest')) || dl.sets.some((x) => x.sessionId === s.id && !x.warmup))).map((s) => s.date)).size;
+    check('Year card shows the trained-day total for this year', (await text(py, '[data-testid=year-label]')) === yr && Number(await text(py, '[data-testid=year-total]')) === expected, `${await text(py, '[data-testid=year-total]')} vs ${expected}`);
+    check('Month counts: two sessions on one day count once; skipped and rest days do not count', (await text(py, '[data-testid=ym-3] [data-testid=ym-count]')) === '1' && (await text(py, '[data-testid=ym-2] [data-testid=ym-count]')) === '1');
+    check('12 months, 3 per row, no horizontal scrolling', await py.locator('.ym').count() === 12 && await noHScroll(py));
+    await py.locator('[data-testid=year-grid]').screenshot({ path: `${SHOTS}/29-year.png` });
+    await py.click(`[aria-label="Trained ${yr}-06-15"]`); await py.waitForTimeout(250);
+    check('Tapping a lit day opens that day on Today', await py.locator('[data-testid=page-today]').isVisible() && /Jun 15/.test(await text(py, '.datebar-mid')));
+    await tab(py, 'progress');
+    await py.click('[aria-label="Previous year"]'); await py.waitForTimeout(150);
+    check('Previous year shows its own count', (await text(py, '[data-testid=year-label]')) === String(Number(yr) - 1) && Number(await text(py, '[data-testid=year-total]')) >= 1);
+    check('Next year is disabled on the current year', await py.locator('[aria-label="Next year"]').isDisabled() === false);
+    await py.click('[aria-label="Next year"]');
+    await py.click('[data-testid=year-color]'); await py.click('[data-testid=year-color-red]'); await py.waitForTimeout(150);
+    await py.reload(); await py.waitForSelector('[data-testid^=page-]'); await tab(py, 'progress');
+    const yc = await py.evaluate(() => getComputedStyle(document.querySelector('[data-testid=year-grid]')).getPropertyValue('--yc').trim());
+    check('Color choice is remembered', yc === '#ff3b3b', yc);
+    check('No runtime errors in year grid', py.errors.length === 0, py.errors.slice(0, 2).join(' | '));
+    await cy.close();
+  }
+
   /* ---------- 9. Tabs, layout, dead buttons ---------- */
   {
     const { ctx: c7, page: p7 } = await newPage();

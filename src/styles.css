@@ -468,3 +468,26 @@ small.ok { color: var(--ac); }
 .flex-rec i { display: block; height: 4px; margin-top: 6px; background: var(--ac); border-radius: 2px; transition: width .1s linear; }
 .flex-vthumb { background: linear-gradient(135deg, #1b2a4a, #3a1a5a) !important; color: #fff; font-size: 20px; display: flex !important; align-items: center; justify-content: center; gap: 6px; }
 .flex-vthumb small { font-size: .75rem; opacity: .8; }
+
+/* year grid */
+.year { --yc: #4c8dff; }
+.year-h { display: flex; align-items: center; justify-content: space-between; }
+.year-nav { display: flex; align-items: center; gap: 2px; margin-left: -10px; }
+.year-nav h2 { font-size: 2.25rem; font-weight: 800; margin: 0; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.year-nav .iconbtn:disabled { opacity: .25; }
+.year-total { font-size: 2.5rem; font-weight: 900; color: var(--yc); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.year-sub { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--tx2); font-size: .8125rem; margin: 2px 0 12px; }
+.year-color { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--yc); background: none; display: grid; place-items: center; flex: none; padding: 0; }
+.year-color i { width: 14px; height: 14px; border-radius: 50%; background: var(--yc); }
+.year-colors { display: flex; gap: 10px; margin-bottom: 12px; }
+.year-colors button { width: 30px; height: 30px; border-radius: 50%; border: 3px solid transparent; }
+.year-colors button.on { border-color: #fff; }
+.year-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 14px; }
+.ym-h { display: flex; justify-content: space-between; align-items: baseline; font-weight: 750; font-size: .8125rem; letter-spacing: .04em; margin-bottom: 6px; }
+.ym-h small { color: var(--tx3); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ym-g { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.yd { aspect-ratio: 1; border-radius: 3px; background: rgba(255,255,255,.08); border: 0; padding: 0; display: block; min-width: 0; }
+.yd.blank { background: none; }
+.yd.future { background: rgba(255,255,255,.035); }
+.yd.on { background: var(--yc); box-shadow: 0 0 6px color-mix(in srgb, var(--yc) 45%, transparent); cursor: pointer; }
+.yd.today { outline: 1.5px solid rgba(255,255,255,.7); outline-offset: 1px; }

@@ -71,8 +71,8 @@ export function Btn(p: { children?: unknown; onClick?: () => void; kind?: 'prima
   );
 }
 
-export function IconBtn(p: { icon: string; label: string; onClick?: () => void; kind?: string; testid?: string }) {
-  return <button type="button" className={cx('iconbtn', p.kind)} onClick={p.onClick} aria-label={p.label} title={p.label} data-testid={p.testid}><Icon name={p.icon} /></button>;
+export function IconBtn(p: { icon: string; label: string; onClick?: () => void; kind?: string; testid?: string; disabled?: boolean }) {
+  return <button type="button" className={cx('iconbtn', p.kind)} onClick={p.onClick} disabled={p.disabled} aria-label={p.label} title={p.label} data-testid={p.testid}><Icon name={p.icon} /></button>;
 }
 
 export function Card(p: { children?: unknown; title?: unknown; action?: unknown; className?: string; onClick?: () => void; testid?: string }) {

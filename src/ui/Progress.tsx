@@ -7,6 +7,7 @@ import { newGoal } from '../actions';
 import { weeklySummary, weekRangeLabel } from '../lib/summary';
 import { CopyPreview } from './Today';
 import { NutritionAnalytics } from './Nutrition';
+import { YearGrid } from './Year';
 import type { Measurement, Photo, SetLog } from '../lib/types';
 
 type Range = '1' | '4' | '12' | 'all';
@@ -300,6 +301,7 @@ export function Progress() {
   const g = goalOn(c.data.goals, c.today);
   return (
     <div className="page" data-testid="page-progress">
+      <YearGrid />
       <Seg label="Range" value={r} onChange={setR} options={[{ v: '1', l: '1 wk' }, { v: '4', l: '4 wk' }, { v: '12', l: '12 wk' }, { v: 'all', l: 'All' }]} />
       <WeightSection start={start} />
       <ReviewCard />
