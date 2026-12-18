@@ -69,33 +69,29 @@ export function weeklySummary(d: AppData, today: ISODate, includeSymptoms: boole
 
 export const weekRangeLabel = (start: ISODate) => `${fmtDate(start)}–${fmtDate(addDays(start, 6))}`;
 
-/** Shareable workout for a day: every exercise, each set's weight × reps, and totals. Warm-ups left out. */
+/** Shareable workout for a day: one totals line per exercise (sets · weight · reps) and a day total. Warm-ups left out. */
 export function workoutSummary(d: AppData, date: ISODate): string | null {
   const sess = d.sessions.filter((s) => s.date === date && s.type !== 'rest');
   if (!sess.length) return null;
   const exName = new Map(d.exercises.map((e) => [e.id, e.name]));
-  const fmtN = (n: number) => Math.round(n).toLocaleString('en-US');
   const lines: string[] = [];
-  let allSets = 0, allReps = 0, allVol = 0;
+  let allSets = 0, allReps = 0;
   for (const s of sess) {
     const mins = s.finishedAt ? Math.round((s.finishedAt - s.startedAt) / 60000) : null;
-    lines.push(`💪 ${s.title} — ${fmtDate(date, { weekday: true })}${mins ? ` · ${mins} min` : ''}`);
+    lines.push(`💪 ${s.title} — ${fmtDate(date, { weekday: true })}${mins ? ` · ${mins} min` : ''}`, '');
     if (s.run) { lines.push(`${s.run.kind === 'walk' ? 'Walk' : s.run.kind === 'rest' ? 'Rest' : 'Run'}: ${s.run.minutes ?? '—'} min${s.run.distance ? `, ${s.run.distance} mi` : ''}${s.run.effort ? ` · effort ${s.run.effort}/10` : ''}`); }
     for (const ex of s.exercises) {
       const sets = d.sets.filter((x) => x.sessionId === s.id && x.sessionExerciseId === ex.id && !x.warmup).sort((a, b) => a.index - b.index || a.completedAt - b.completedAt);
       if (!sets.length) continue;
-      lines.push('', exName.get(ex.exerciseId) ?? 'Exercise');
-      let reps = 0, vol = 0;
-      sets.forEach((x, i) => {
-        reps += x.reps; vol += x.weight * x.reps;
-        const w = x.weight > 0 ? `${+x.weight.toFixed(1)} lb` : 'BW';
-        lines.push(`Set ${i + 1}: ${w} × ${x.reps}${x.side !== 'both' ? ` (${x.side === 'L' ? 'left' : 'right'})` : ''}`);
-      });
-      lines.push(`Total: ${sets.length} sets · ${reps} reps${vol > 0 ? ` · ${fmtN(vol)} lb` : ''}`);
-      allSets += sets.length; allReps += reps; allVol += vol;
+      const reps = sets.reduce((n, x) => n + x.reps, 0);
+      const ws = sets.map((x) => x.weight).filter((w) => w > 0);
+      const lo = ws.length ? Math.min(...ws) : 0, hi = ws.length ? Math.max(...ws) : 0;
+      const w = !ws.length ? 'BW' : lo === hi ? `${+hi.toFixed(1)} lb` : `${+lo.toFixed(1)}–${+hi.toFixed(1)} lb`;
+      lines.push(`${exName.get(ex.exerciseId) ?? 'Exercise'}: ${sets.length} sets · ${w} · ${reps} reps`);
+      allSets += sets.length; allReps += reps;
     }
   }
   if (!allSets && !sess.some((s) => s.run)) return null;
-  if (allSets) lines.push('', `Workout total: ${allSets} sets · ${allReps} reps${allVol > 0 ? ` · ${fmtN(allVol)} lb moved` : ''}`);
+  if (allSets) lines.push('', `Total: ${allSets} sets · ${allReps} reps`);
   return lines.join('\n');
 }

@@ -1023,9 +1023,7 @@ try {
     await po.reload(); await po.waitForSelector('[data-testid^=page-]'); await tab(po, 'today');
     await po.click('[data-testid=copy-workout]'); await po.waitForTimeout(250);
     const clip = await po.evaluate(() => navigator.clipboard.readText());
-    check('Copy workout: title, each set weight × reps', /💪 Legs, arms & abs — .* · 48 min/.test(clip) && /Barbell squat\nSet 1: 95 lb × 10\nSet 2: 95 lb × 9\nSet 3: 100 lb × 8\nTotal: 3 sets · 27 reps · 2,605 lb/.test(clip), clip);
-    check('Body-weight sets show BW and warm-ups are left out', /Set 1: BW × 15\nSet 2: BW × 12\nTotal: 2 sets · 27 reps\n/.test(clip) && !/45 lb/.test(clip));
-    check('Workout total line', /Workout total: 5 sets · 54 reps · 2,605 lb moved$/.test(clip));
+    check('Copy workout: one totals line per exercise', clip === '💪 Legs, arms & abs — ' + clip.split(' — ')[1].split('\n')[0] + '\n\nBarbell squat: 3 sets · 95–100 lb · 27 reps\nHanging knee raise: 2 sets · BW · 27 reps\n\nTotal: 5 sets · 54 reps', JSON.stringify(clip));
     check('No runtime errors exporting a workout', po.errors.length === 0, po.errors.slice(0, 2).join(' | '));
     await co.close();
   }
