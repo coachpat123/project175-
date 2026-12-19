@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { bootData } from './store';
 import './styles.css';
+import './studio.css';
 
 const el = document.getElementById('root')!;
 

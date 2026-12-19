@@ -368,6 +368,9 @@ function ActiveSession({ s }: { s: Session }) {
   const logs = c.data.sets.filter((x) => x.sessionId === s.id);
   const working = logs.filter((x) => !x.warmup).length;
   const currentId = nextPendingSet(c, s)?.se.id ?? null;
+  const finished = new Set(s.exercises.filter(x => x.done || (!x.skipped && logs.filter(l =>
+    l.sessionExerciseId === x.id && !l.warmup && l.index < x.sets
+  ).length >= x.sets * (exOf(c,x.exerciseId)?.unilateral ? 2 : 1))).map(x=>x.id));
   // Keep the exercise you just finished open while resting or while it needs a decision; otherwise advance.
   const lastLog = [...logs].sort((a, b) => b.completedAt - a.completedAt)[0];
   const lastSe = lastLog ? s.exercises.find((x) => x.id === lastLog.sessionExerciseId) : undefined;
@@ -427,6 +430,7 @@ function ActiveSession({ s }: { s: Session }) {
   return (
     <div data-testid="active-session">
       <div className="sess-head">
+        {s.type==='lift' && <div className="session-strip"><strong>In session</strong><span>{finished.size} / {s.exercises.length} exercises done</span></div>}
         <div><button type="button" className="datechip" onClick={() => c.openModal({ title: 'Session date', body: () => <SessionDateSheet id={s.id} /> })} data-testid="session-date">
           {fmtDate(s.date, { weekday: true })}{s.date !== c.today ? ' · change' : ''} <Icon name="cal" size={14} /></button>
 <h2>{s.title}</h2>
@@ -436,6 +440,7 @@ function ActiveSession({ s }: { s: Session }) {
           <span className="k" data-testid="working-count">{s.type === 'lift' ? `${working} working sets · ` : ''}workout time {mmss((tick - s.startedAt) / 1000)}</span></div>
         <Btn kind="primary" onClick={finish} testid="finish">Finish</Btn>
       </div>
+      {s.type==='lift' && <div className="lift-track" aria-hidden="true">{s.exercises.map(x=><i key={x.id} className={x.skipped?'skip':finished.has(x.id)?'done':shown===x.id?'now':''}/>)}</div>}
       {s.type === 'run' ? <RunLog s={s} /> : s.exercises.map((se, i) => (
         <ExerciseBlock key={se.id} s={s} se={se} idx={i} open={shown === se.id} setOpen={(b) => setOpenId(b ? se.id : '__none')} onDone={() => { setOpenId(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
       ))}

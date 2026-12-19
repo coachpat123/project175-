@@ -1,3 +1,4 @@
+import { Summit } from './Studio';
 import { useState } from 'react';
 import { useApp, type Ctx } from '../store';
 import { Btn, Card, Icon, IconBtn, NumInput, TextInput, Scale, Bar, Empty, fmt, parseNum, copyText, Toggle, cx } from './kit';
@@ -126,7 +127,7 @@ function WorkoutCard() {
   const { plan, moved } = planFor(c.data.programs, c.data.overrides, date);
   const done = c.data.sessions.filter((s) => s.date === date && s.status !== 'active');
   return (
-    <Card testid="workout-card">
+    <Card testid="workout-card" className="peak"><Summit />
       <div className="workout-row">
         <div>
           <span className="k">{plan.type === 'lift' ? `${dayLabel(date)} · ${plan.items.length} exercises` : plan.type === 'run' ? 'Recovery' : 'Rest day'}{moved ? ' · moved' : ''}</span>
@@ -134,14 +135,14 @@ function WorkoutCard() {
           {done.map((s) => <span key={s.id} className="pill ok">{s.status === 'finished' ? '✓ Done' : 'Skipped'} · {s.title}</span>)}
         </div>
         {act ? <Btn kind="primary" onClick={() => c.setTab('train')} testid="resume-workout"><Icon name="play" /> Resume</Btn>
-          : plan.type !== 'rest' && !done.length ? <Btn kind="primary" onClick={() => startSession(c, date)} testid="start-workout"><Icon name="play" /> Start {dayLabel(date)}</Btn>
+          : plan.type !== 'rest' && !done.length ? <Btn kind="primary" onClick={() => startSession(c, date)} testid="start-workout"><Icon name="play" /> Start workout</Btn>
             : plan.type === 'rest' ? <Btn small onClick={() => c.setTab('progress')}>Weekly review</Btn> : null}
       </div>
       {plan.type === 'rest' && <p className="muted small">Rest days never count as missed lifts.</p>}
       {!act && !done.length && (
         <div className={plan.type !== 'rest' ? 'row2' : undefined}>
-          <Btn small kind="ghost" onClick={() => c.openModal({ title: 'Pick a workout', body: () => <WorkoutPicker date={date} /> })} testid="change-workout"><Icon name="swap" size={18} /> {plan.type !== 'rest' ? 'Different workout' : 'Doing a different workout?'}</Btn>
-          {plan.type !== 'rest' && <Btn small kind="ghost" onClick={() => pushDay(c, date)} testid="push-workout"><Icon name="right" size={18} /> Push to tomorrow</Btn>}
+          <Btn small kind="ghost" onClick={() => c.openModal({ title: 'Pick a workout', body: () => <WorkoutPicker date={date} /> })} testid="change-workout"><Icon name="swap" size={18} /> {plan.type !== 'rest' ? 'Swap workout' : 'Doing a different workout?'}</Btn>
+          {plan.type !== 'rest' && <Btn small kind="ghost" onClick={() => pushDay(c, date)} testid="push-workout"><Icon name="right" size={18} /> Move to tomorrow</Btn>}
         </div>
       )}
     </Card>
@@ -174,28 +175,27 @@ export function NutritionCard({ compact }: { compact?: boolean }) {
   const g = c.goal;
   const ck = c.data.checkins.find((x) => x.id === c.activeDate);
   const open = (m: Macro) => c.openModal({ title: { kcal: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat' }[m] + ' entries', body: () => <MacroSheet macro={m} /> });
-  const big = (m: 'kcal' | 'protein', label: string, unit: string) => {
-    const target = g?.[m] ?? 0; const r = remaining(target, t[m]);
-    return (
-      <button type="button" className="macro-big" onClick={() => open(m)} data-testid={`total-${m}`} aria-label={`${label} entries`}>
-        <span className="k">{label}{t.unknown[m] > 0 && <span className="partial" title="Some entries have no value"> · partial</span>}</span>
-        <span className="num"><b data-testid={`eaten-${m}`}>{fmt(t[m], m === 'kcal' ? 0 : 1)}</b><small> / {fmt(target)} {unit}</small></span>
-        <Bar value={t[m]} max={target} over={r.over} />
-        <span className={cx('rem', r.over && 'over')} data-testid={`remaining-${m}`}>{r.over ? `${fmt(r.value, m === 'kcal' ? 0 : 1)} ${unit} over` : `${fmt(r.value, m === 'kcal' ? 0 : 1)} ${unit} left`}</span>
-      </button>
-    );
-  };
+  const goal=g?.kcal ?? 0;
+  const rem=remaining(goal,t.kcal);
+  const percent=goal>0 ? Math.min(100,100*t.kcal/goal) : 0;
   return (
-    <Card testid="nutrition-card">
-      <div className="macros">{big('kcal', 'Calories', 'kcal')}{big('protein', 'Protein', 'g')}</div>
-      <div className="macro-small">
-        {(['carbs', 'fat'] as const).map((m) => (
-          <button key={m} type="button" onClick={() => open(m)} aria-label={`${m} entries`}>
-            <span className="k">{m === 'carbs' ? 'Carbs' : 'Fat'}{t.unknown[m] > 0 ? ' · partial' : ''}</span>
-            <b>{fmt(t[m], 0)}</b><small> / {fmt(g?.[m] ?? 0)} g</small>
+    <Card testid="nutrition-card" className="fuel">
+      <div className="fuel-title"><h2>Nutrition</h2><span data-testid="remaining-kcal" className={rem.over?'over':''}>{fmt(rem.value)} kcal {rem.over?'over':'left'}{t.unknown.kcal>0?' · partial':''}</span></div>
+      <div className="fuel-content">
+        <button type="button" className="dial" onClick={()=>open('kcal')} data-testid="total-kcal" aria-label="Calories entries">
+          <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54"/><circle cx="60" cy="60" r="54" pathLength="100" opacity={percent ? 1 : 0} strokeDasharray={percent+' 100'} style={{stroke:rem.over?'var(--warn)':'var(--ac)'}}/></svg>
+          <b data-testid="eaten-kcal">{fmt(t.kcal)}</b><small>of {fmt(goal)}</small><span>KCAL</span>
+        </button>
+        <div className="nutrients">{(['protein','carbs','fat'] as const).map(m=>{
+          const target=g?.[m]??0, r=remaining(target,t[m]);
+          return <button key={m} type="button" onClick={()=>open(m)} data-testid={'total-'+m} aria-label={(m==='protein'?'Protein':m)+' entries'}>
+            <span><strong>{m}{t.unknown[m]>0?' · partial':''}</strong><span><b data-testid={'eaten-'+m}>{fmt(t[m],1)}</b> / {fmt(target)} g</span></span>
+            <Bar value={t[m]} max={target} over={r.over}/>
+            <span className="visually" data-testid={'remaining-'+m}>{fmt(r.value,1)} g {r.over?'over':'left'}</span>
           </button>
-        ))}
+        })}</div>
       </div>
+      {(t.unknown.carbs>0 || t.unknown.fat>0) && <small className="muted">Some entries have incomplete macros.</small>}
       {t.entries > 0 && (t.unknown.protein > 0 || t.unknown.kcal > 0) &&
         <p className="muted small" data-testid="partial-note">Partial totals: {t.unknown.protein > 0 && `${t.unknown.protein} of ${t.entries} entries have no protein value`}{t.unknown.kcal > 0 && ` · ${t.unknown.kcal} have no calories`}. Add them anytime.</p>}
       {!compact && <Toggle checked={!!ck?.foodComplete} label="Food log complete for this day" testid="day-complete"
@@ -378,10 +378,10 @@ export function Today() {
   return (
     <div className="page" data-testid="page-today">
       <DateBar />
-      <Reminders />
-      <WeightCard />
       <WorkoutCard />
       <NutritionCard />
+      <WeightCard />
+      <Reminders />
       <TodayMealsCard />
       <AddFoodButtons />
       <QuickFavorites />

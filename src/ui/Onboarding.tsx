@@ -1,3 +1,4 @@
+import { Summit } from './Studio';
 import { useState } from 'react';
 import { useApp, uid, type Op } from '../store';
 import { Btn, Field, Seg, Icon, cx, parseNum, fmt } from './kit';
@@ -110,9 +111,9 @@ export function Onboarding() {
       <main className="onb-b">
         {step === 0 && (
           <div className="onb-hero">
-            <div className="onb-logo">CF</div>
+            <div className="welcome-art"><Summit /><strong>Crypto<span>Fit</span></strong></div>
             <h1>{fresh ? 'Welcome' : 'Set up again'}</h1>
-            <p>Track lifts, food, weight and recovery in one place. Setup takes about two minutes: a few details about you, a training plan, and the foods you eat most.</p>
+            <p>Set your goals, pick a training plan and save your favorite meals in about two minutes.</p>
             <ul className="onb-points">
               <li><Icon name="check" size={18} /> Your data stays on this phone. No account, no ads.</li>
               <li><Icon name="check" size={18} /> Log a set or a meal with one tap.</li>

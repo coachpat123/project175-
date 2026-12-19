@@ -13,7 +13,7 @@ await new Promise((r) => setTimeout(r, 600));
 
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`); };
-const browser = await chromium.launch();
+const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 const device = { ...devices['iPhone 13'], viewport: { width: 390, height: 844 }, timezoneId: 'America/Chicago' };
 
 // date helpers (Chicago)
@@ -1039,9 +1039,9 @@ try {
     await po.click('[data-testid=flex-ratio-9x16]'); await po.waitForTimeout(300);
     check('9:16 story size (1080×1920)', JSON.stringify(await dims()) === '[1080,1920]');
     await po.click('[data-testid=flex-align-center]'); await po.waitForTimeout(200);
-    await po.setInputFiles('[data-testid=flex-file]', '/home/claude/fixtures/big.jpg'); await po.waitForTimeout(300);
+    await po.setInputFiles('[data-testid=flex-file]', {name:'big.jpg',mimeType:'image/jpeg',buffer:Buffer.alloc(3*1024*1024)}); await po.waitForTimeout(300);
     check('Images over 2.9 MB are refused', /max is 2\.9 MB/.test(await po.locator('.toast').last().innerText().catch(() => '')) && await po.locator('[data-testid=flex-bg-upload]').count() === 0);
-    await po.setInputFiles('[data-testid=flex-file]', '/home/claude/fixtures/bg.jpg'); await po.waitForTimeout(800);
+    await po.setInputFiles('[data-testid=flex-file]', 'tests/fixtures/bg.jpg'); await po.waitForTimeout(800);
     check('Uploaded background is added and selected', await po.locator('[data-testid=flex-bg-upload]').count() === 1 && /Upload 1\/10/.test(await text(po, '[data-testid=flex-upload]')));
     check('Photo controls appear for your own background', await po.locator('[data-testid=flex-pos]').count() === 1);
     const cvb = await po.locator('[data-testid=flex-canvas]').boundingBox();
@@ -1072,9 +1072,9 @@ try {
     // video mode
     await po.click('[data-testid=flex-mode-video]'); await po.waitForTimeout(300);
     check('Video mode shows an "add a video" prompt until one is uploaded', await po.locator('[data-testid=flex-video-empty]').count() === 1 && await po.locator('[data-testid=flex-video-make]').isDisabled());
-    await po.setInputFiles('[data-testid=flex-video-file]', { name: 'bad.mp4', mimeType: 'video/mp4', buffer: fs.readFileSync('/home/claude/fixtures/bad.mp4') }); await po.waitForTimeout(1500);
+    await po.setInputFiles('[data-testid=flex-video-file]', { name: 'bad.mp4', mimeType: 'video/mp4', buffer: fs.readFileSync('tests/fixtures/bad.mp4') }); await po.waitForTimeout(1500);
     check('Videos the phone cannot play are refused', await po.locator('[data-testid=flex-video-pick]').count() === 0);
-    await po.setInputFiles('[data-testid=flex-video-file]', '/home/claude/fixtures/clip.webm'); await po.waitForTimeout(1500);
+    await po.setInputFiles('[data-testid=flex-video-file]', 'tests/fixtures/clip.webm'); await po.waitForTimeout(1500);
     check('Uploaded video is added (1/3) and drawn behind the stats', await po.locator('[data-testid=flex-video-pick]').count() === 1 && /Video 1\/3/.test(await text(po, '[data-testid=flex-video-upload]')) && await po.locator('[data-testid=flex-video-empty]').count() === 0);
     const vdims = await dims();
     check('Video card renders at 1080p (1620×1080 for 3:2)', JSON.stringify(vdims) === '[1620,1080]', JSON.stringify(vdims));

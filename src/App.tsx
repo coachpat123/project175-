@@ -1,3 +1,4 @@
+import { Masthead } from './ui/Studio';
 import { useEffect, useRef } from 'react';
 import { AppCtx, useAppState, useApp, useToasts } from './store';
 import type { AppData } from './lib/types';
@@ -101,7 +102,7 @@ export function App({ initial }: { initial: AppData }) {
     <AppCtx.Provider value={ctx}>
       <div className="shell">
         <Nav />
-        <main className="main">
+        <main className="main"><Masthead />
           <SaveError />
           <Offline />
           {(ctx.tab === 'today' || ctx.tab === 'eat') && <LateNightBanner />}
