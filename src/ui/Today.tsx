@@ -1,4 +1,4 @@
-import { GymArt } from './Studio';
+import { Summit } from './Studio';
 import { useState } from 'react';
 import { useApp, type Ctx } from '../store';
 import { Btn, Card, Icon, IconBtn, NumInput, TextInput, Scale, Bar, Empty, fmt, parseNum, copyText, Toggle, cx } from './kit';
@@ -127,7 +127,7 @@ function WorkoutCard() {
   const { plan, moved } = planFor(c.data.programs, c.data.overrides, date);
   const done = c.data.sessions.filter((s) => s.date === date && s.status !== 'active');
   return (
-    <Card testid="workout-card" className="peak"><GymArt kind={plan.type === 'lift' ? 'lift' : plan.type === 'run' ? 'run' : 'rest'} />
+    <Card testid="workout-card" className="peak"><Summit plan={plan} />
       <div className="workout-row">
         <div>
           <span className="k">{plan.type === 'lift' ? `${dayLabel(date)} · ${plan.items.length} exercises` : plan.type === 'run' ? 'Recovery' : 'Rest day'}{moved ? ' · moved' : ''}</span>
