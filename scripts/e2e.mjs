@@ -1163,6 +1163,33 @@ try {
     await cl2.close();
   }
 
+  /* ---------- 8s. A device set up before Häagen-Dazs existed gets it on update ---------- */
+  {
+    const { ctx: ch2, page: ph2 } = await newPage();
+    await openApp(ph2);
+    await ph2.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => {
+      const tx = r.result.transaction(['meta', 'recipes', 'recipeVersions'], 'readwrite');
+      tx.objectStore('meta').delete('seedFoods7');
+      for (const id of ['rc-haagen-dazs-serving', 'rc-haagen-dazs-pint']) tx.objectStore('recipes').delete(id);
+      for (const id of ['rv-haagen-dazs-serving-1', 'rv-haagen-dazs-pint-1']) tx.objectStore('recipeVersions').delete(id);
+      tx.oncomplete = () => { r.result.close(); res(); }; }; }));
+    await ph2.reload(); await ph2.waitForSelector('[data-testid^=page-]');
+    const dh = await dump(ph2);
+    const got = dh.recipes.filter((r) => /haagen/.test(r.id));
+    check('Older device gets Häagen-Dazs as visible one-tap favorites', got.length === 2 && got.every((r) => !r.archived && r.favorite));
+    await tab(ph2, 'today');
+    check('Häagen-Dazs shows in the saved-meals grid', await ph2.locator('[data-testid=fav-rc-haagen-dazs-serving]').count() === 1);
+    // a phone set up fresh, where it landed in the archive
+    await ph2.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => {
+      const tx = r.result.transaction(['meta', 'recipes'], 'readwrite'); tx.objectStore('meta').delete('haagen2');
+      for (const id of ['rc-haagen-dazs-serving', 'rc-haagen-dazs-pint']) { const q = tx.objectStore('recipes').get(id); q.onsuccess = () => tx.objectStore('recipes').put({ ...q.result, archived: true, favorite: false, archivedAt: null }); }
+      tx.oncomplete = () => { r.result.close(); res(); }; }; }));
+    await ph2.reload(); await ph2.waitForSelector('[data-testid^=page-]');
+    const dh2 = await dump(ph2);
+    check('Archived Häagen-Dazs is moved back into saved meals on your phone', dh2.recipes.filter((r) => /haagen/.test(r.id)).every((r) => !r.archived && r.favorite));
+    await ch2.close();
+  }
+
   /* ---------- 8r. Update check ---------- */
   {
     const { ctx: cu2, page: pu2 } = await newPage();

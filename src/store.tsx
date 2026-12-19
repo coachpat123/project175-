@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from './lib/db';
 import { getSession, syncNow, queueRestore, resumeTracking, type Session } from './lib/sync';
-import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises, THURSDAY_V2_STORED } from './lib/seed';
+import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises, THURSDAY_V2_STORED, HAAGEN } from './lib/seed';
 import { planPackAdditions, planPackActivate, mugPackAdditions, CATEGORY_BY_ID } from './lib/plan';
 import { LAVA_V2, nutritionFromIngredients } from './lib/recipes2';
 import { libraryPackAdditions, refreshSeedEstimates, categorizeOps, guessCategory, personalAdditions } from './lib/library';
@@ -228,6 +228,20 @@ export async function bootData(): Promise<AppData> {
     }
     await write(ops);
     data = await loadAll();
+  }
+  // Dec 18: on Patrick's phone, make sure Häagen-Dazs is in saved meals (a fresh setup files personal foods
+  // into the archive). Only un-archives copies that were never archived by hand.
+  if (!data.meta.some((m) => m.key === 'haagen2')) {
+    const ops: Op[] = [{ store: 'meta', put: { key: 'haagen2', value: Date.now() } }];
+    if (isPatrick(data)) {
+      const add = mainFoodRecords(Date.now(), HAAGEN, -35);
+      add.recipes.forEach((r, i) => {
+        const cur = data.recipes.find((x) => x.id === r.id);
+        if (!cur) ops.push({ store: 'recipes', put: { ...r, category: 'dessert' } }, { store: 'recipeVersions', put: add.recipeVersions[i] });
+        else if (cur.archived && !cur.archivedAt) ops.push({ store: 'recipes', put: { ...cur, archived: false, favorite: true, category: cur.category ?? 'dessert' } });
+      });
+    }
+    await write(ops); data = await loadAll();
   }
   return data;
 }
