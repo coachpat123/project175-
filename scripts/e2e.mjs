@@ -239,6 +239,17 @@ try {
   await hrow.locator('[data-testid=in-w]').fill('20'); await hrow.locator('[data-testid=in-r]').fill('10'); await hrow.locator('[data-testid=check]').click();
   await page.click('[data-testid=finish]');
   await page.waitForTimeout(300);
+  await tab(page, 'today');
+  for (let i = 0; i < (wd(TODAY) + 6) % 7; i++) { await page.click('[aria-label="Previous day"]'); await page.waitForTimeout(60); }
+  check('Today shows a tappable Done pill after finishing', await page.locator('[data-testid=done-pill]').count() === 1);
+  await page.click('[data-testid=done-pill]');
+  await page.waitForSelector('.hist-ex');
+  check('Tapping Done opens the completed workout with its sets', /hammer/i.test(await page.locator('[data-testid=sheet]').first().innerText()) && await page.locator('[data-testid=sheet] .hist-set').count() >= 1);
+  await page.screenshot({ path: `${SHOTS}/30-done-detail.png` });
+  await page.click('[data-testid=sheet-close]');
+  await page.waitForTimeout(200);
+  for (let i = 0; i < (wd(TODAY) + 6) % 7; i++) { await page.click('[aria-label="Next day"]'); await page.waitForTimeout(60); }
+  await tab(page, 'train');
   // future template change via program editor (Monday, effective next Monday)
   await page.click('[data-testid=train-seg] >> text=Program');
   await page.click('.daypick >> text=Mon');

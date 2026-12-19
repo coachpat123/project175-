@@ -540,7 +540,7 @@ function SessionDateSheet({ id }: { id: string }) {
   );
 }
 
-function SessionDetail({ id }: { id: string }) {
+export function SessionDetail({ id }: { id: string }) {
   const c = useApp();
   const s = c.data.sessions.find((x) => x.id === id);
   if (!s) return <Empty>Session deleted.</Empty>;

@@ -8,7 +8,7 @@ import type { CheckIn } from '../lib/types';
 import { saveCheckin, startSession, activeSession, logRecipe } from '../actions';
 import { todaySummary, workoutSummary } from '../lib/summary';
 import { EntrySheet } from './Eat';
-import { WorkoutPicker } from './Train';
+import { WorkoutPicker, SessionDetail } from './Train';
 import { AddFoodButtons } from './FoodFlow';
 import { TodayMealsCard } from './Nutrition';
 import { FlexCard } from './Flex';
@@ -132,7 +132,7 @@ function WorkoutCard() {
         <div>
           <span className="k">{plan.type === 'lift' ? `${dayLabel(date)} · ${plan.items.length} exercises` : plan.type === 'run' ? 'Recovery' : 'Rest day'}{moved ? ' · moved' : ''}</span>
           <h3>{plan.title}</h3>
-          {done.map((s) => <span key={s.id} className="pill ok">{s.status === 'finished' ? '✓ Done' : 'Skipped'} · {s.title}</span>)}
+          {done.map((s) => <button type="button" key={s.id} className="pill ok pill-btn" data-testid="done-pill" aria-label={`View ${s.title} workout`} onClick={() => c.openModal({ title: s.title, body: () => <SessionDetail id={s.id} /> })}>{s.status === 'finished' ? '✓ Done' : 'Skipped'} · {s.title} <Icon name="right" size={14} /></button>)}
         </div>
         {act ? <Btn kind="primary" onClick={() => c.setTab('train')} testid="resume-workout"><Icon name="play" /> Resume</Btn>
           : plan.type !== 'rest' && !done.length ? <Btn kind="primary" onClick={() => startSession(c, date)} testid="start-workout"><Icon name="play" /> Start workout</Btn>

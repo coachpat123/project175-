@@ -494,3 +494,6 @@ small.ok { color: var(--ac); }
 .update-bar { position: fixed; z-index: 80; left: 12px; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 8px); max-width: 520px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 52px; padding: 0 16px; border: 0; border-radius: 14px; background: var(--ac, #4c8dff); color: #fff; font: inherit; font-size: .9375rem; box-shadow: 0 8px 30px rgba(0,0,0,.45); }
 .update-bar span { font-weight: 700; opacity: .95; }
 .fav-sort { display: flex; gap: 6px; margin: 2px 0 -2px; }
+
+.pill-btn { border: 0; font: inherit; font-size: .6875rem; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; min-height: 30px; padding: 4px 10px; }
+.pill-btn:active { opacity: .75; }
