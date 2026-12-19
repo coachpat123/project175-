@@ -1134,6 +1134,32 @@ try {
     await cy.close();
   }
 
+  /* ---------- 8q. Chocolate mug cake replaced; past logs keep old numbers ---------- */
+  {
+    const { ctx: cl2, page: pl2 } = await newPage();
+    await openApp(pl2);
+    // put the old version back and log it once
+    await pl2.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => {
+      const tx = r.result.transaction(['meta', 'recipes', 'recipeVersions', 'meals'], 'readwrite');
+      tx.objectStore('meta').delete('lavaV2');
+      const q = tx.objectStore('recipes').get('rc-m-lava'); q.onsuccess = () => {
+        const rec = q.result; tx.objectStore('recipes').put({ ...rec, currentVersionId: 'rc-m-lava-v1' });
+        const vq = tx.objectStore('recipeVersions').get(rec.currentVersionId); vq.onsuccess = () => { tx.objectStore('recipeVersions').put({ ...vq.result, id: 'rc-m-lava-v1', version: 1, kcal: 539, ingredients: vq.result.ingredients.filter((i) => !/Maple/.test(i.name)).concat([{ name: 'Cocoa powder', qty: 1, unit: 'tbsp', foodId: 'lib-cocoa', grams: 5 }]) }); };
+      };
+      tx.objectStore('meals').put({ id: 'm-lava-old', date: '2026-12-01', time: '21:30', name: 'Chocolate PB lava mug cake', source: 'recipe', recipeId: 'rc-m-lava', recipeVersionId: 'rc-m-lava-v1', foodId: null, amount: 1, kcal: 539, protein: 38, carbs: 45, fat: 25, createdAt: 0, updatedAt: 0 });
+      tx.oncomplete = () => { r.result.close(); res(); }; }; }));
+    await pl2.reload(); await pl2.waitForSelector('[data-testid^=page-]');
+    const dz = await dump(pl2);
+    const rec = dz.recipes.find((r) => r.id === 'rc-m-lava'); const v = dz.recipeVersions.find((x) => x.id === rec.currentVersionId);
+    const names = v.ingredients.map((i) => i.name).join(', ');
+    check('Chocolate mug cake now uses the new recipe (maple, 2 tbsp oat flour, no cocoa)', v.version === 2 && /Maple/.test(names) && !/Cocoa/.test(names) && v.ingredients.length === 8 && v.ingredients.some((i) => /Oat flour/.test(i.name) && i.qty === 2 && i.unit === 'tbsp'), names);
+    check('New nutrition ≈ 491 kcal / 37 g protein', Math.abs(v.kcal - 491) < 3 && Math.abs(v.protein - 36.8) < 1, `${v.kcal} ${v.protein}`);
+    check('Past log keeps its original 539 kcal', dz.meals.find((m) => m.id === 'm-lava-old').kcal === 539);
+    await pl2.reload(); await pl2.waitForSelector('[data-testid^=page-]');
+    check('Update runs once', (await dump(pl2)).recipeVersions.filter((x) => x.recipeId === 'rc-m-lava').length === dz.recipeVersions.filter((x) => x.recipeId === 'rc-m-lava').length);
+    await cl2.close();
+  }
+
   /* ---------- 9. Tabs, layout, dead buttons ---------- */
   {
     const { ctx: c7, page: p7 } = await newPage();

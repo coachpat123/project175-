@@ -3,6 +3,7 @@ import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from '
 import { getSession, syncNow, queueRestore, resumeTracking, type Session } from './lib/sync';
 import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises, THURSDAY_V2_STORED } from './lib/seed';
 import { planPackAdditions, planPackActivate, mugPackAdditions, CATEGORY_BY_ID } from './lib/plan';
+import { LAVA_V2, nutritionFromIngredients } from './lib/recipes2';
 import { libraryPackAdditions, refreshSeedEstimates, categorizeOps, guessCategory, personalAdditions } from './lib/library';
 import type { Recipe } from './lib/types';
 import { keyOf, type AppData, type StoreName, type Profile, type Goal, type ISODate } from './lib/types';
@@ -197,6 +198,20 @@ export async function bootData(): Promise<AppData> {
       const kept = s.exercises.filter((x) => known.has(x.exerciseId) || logged.has(x.id));
       const fixed = { ...s, exercises: kept };
       ops.push({ store: 'sessions', put: s.title === THURSDAY_V2_STORED.title ? upgradeSession(data, fixed, THURSDAY_V2_STORED) : fixed });
+    }
+    await write(ops); data = await loadAll();
+  }
+  // Dec 18: new chocolate mug cake recipe → a new version (past logs keep their numbers).
+  if (!data.meta.some((m) => m.key === 'lavaV2')) {
+    const now = Date.now();
+    const ops: Op[] = [{ store: 'meta', put: { key: 'lavaV2', value: now } }];
+    const r = data.recipes.find((x) => x.id === 'rc-m-lava');
+    const cur = r && data.recipeVersions.find((v) => v.id === r.currentVersionId);
+    if (r && cur && JSON.stringify(cur.ingredients) !== JSON.stringify(LAVA_V2.ings)) {
+      const n = nutritionFromIngredients(LAVA_V2.ings, 1);
+      const vid = `rc-m-lava-v${cur.version + 1}-${now.toString(36)}`;
+      ops.push({ store: 'recipeVersions', put: { ...cur, id: vid, version: cur.version + 1, ingredients: LAVA_V2.ings, batchYield: 1, kcal: n.kcal, protein: n.protein, carbs: n.carbs, fat: n.fat, instructions: LAVA_V2.steps, estimated: true, createdAt: now } });
+      ops.push({ store: 'recipes', put: { ...r, currentVersionId: vid } });
     }
     await write(ops); data = await loadAll();
   }

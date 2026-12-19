@@ -83,7 +83,7 @@ export const FOOD_LIBRARY: LibFood[] = [
   f('sandwich-cookies-df', 'Chocolate sandwich cookies, dairy-free', 'Fats & extras', 480, 4, 70, 20, [{ label: 'cookie', grams: 11 }], [0, 1], 'Snacks'),
   f('vanilla-extract', 'Vanilla extract', 'Fats & extras', 288, 0.1, 12.7, 0.1, [{ label: 'tsp', grams: 4.2 }], [0, 1], 'Baking'),
   f('almond-extract', 'Almond extract', 'Fats & extras', 288, 0, 12.7, 0, [{ label: 'tsp', grams: 4.2 }], [0, 1], 'Baking'),
-  f('oat-flour', 'Oat flour', 'Carbs', 404, 14.7, 65.7, 9.1, [{ label: '¼ cup', grams: 30 }, { label: 'cup', grams: 120 }], [0, 1], 'Baking'),
+  f('oat-flour', 'Oat flour', 'Carbs', 404, 14.7, 65.7, 9.1, [{ label: '¼ cup', grams: 30 }, { label: 'cup', grams: 120 }, { label: 'tbsp', grams: 7.5 }], [0, 1], 'Baking'),
   f('baking-powder', 'Baking powder', 'Fats & extras', 53, 0, 27.7, 0, [{ label: 'tsp', grams: 4.6 }], [0, 1], 'Baking'),
   f('butter-df', 'Plant butter, dairy-free', 'Fats & extras', 714, 0, 0, 80, [{ label: 'tbsp', grams: 14 }], [0, 1], 'Dairy-free & refrigerated'),
   // Recipe library ingredients (Dec 2026)

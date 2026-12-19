@@ -105,10 +105,15 @@ Keep going in 15-second bursts until the center is set and springy — no wet ba
 Let it stand covered for 2 minutes before eating.`;
 export const MUG_SAFETY = 'Use a large microwave-safe mug with room to rise. Wattage varies, so go by doneness: cook egg batter all the way through (165°F) and let it stand covered 2 minutes. Never eat the raw batter.';
 
+/** Patrick's chocolate mug cake (Dec 18 version): no cocoa, 2 tbsp oat flour, 3 tbsp milk, maple syrup. */
+export const LAVA_V2 = {
+  ings: [dry(ing('plant-protein-choc', 1, 'scoop')), egg(), dry(ing('oat-flour', 2, 'tbsp')), bp(), wet(ing('oat-milk', 3, 'tbsp', 45)), wet(ing('peanut-butter', 1, 'tbsp', 16)), wet(ing('maple-syrup', 1, 'tbsp')), dry(ing('choc-chips-df', 1, 'tbsp'))] as Ingredient[],
+  steps: cook('Mix the protein, egg, oat flour, baking powder, oat milk (or Lactaid) and maple syrup in a large mug.\nDrop the peanut butter into the center — don’t stir it in.\nSprinkle the chocolate chips on top.'),
+};
+
 export const MUG_RECIPES: Def[] = [
   { id: 'rc-m-lava', name: 'Chocolate PB lava mug cake', category: 'dessert', tags: ['mug-cake'], time: '21:30', yield: 1, prepMin: 3,
-    ings: [dry(ing('plant-protein-choc', 1, 'scoop')), oatFlour(), dry(ing('cocoa', 1, 'tbsp')), bp(), dry(ing('choc-chips-df', 1, 'tbsp')), egg(), milk(1 / 3), wet(ing('peanut-butter', 1, 'tbsp', 16))],
-    steps: cook('Mix everything except the peanut butter in a large mug.\nDrop the peanut butter into the center — don’t stir it in.') },
+    ings: LAVA_V2.ings, steps: LAVA_V2.steps },
   { id: 'rc-m-cookie', name: 'Chocolate chip cookie mug cake', category: 'dessert', tags: ['mug-cake'], time: '21:30', yield: 1, prepMin: 3,
     ings: [dry(ing('plant-protein-vanilla', 1, 'scoop')), oatFlour(), dry(ing('brown-sugar', 1, 'tbsp')), bp(), dry(ing('choc-chips-df', 1, 'tbsp')), egg(), milk(0.25), wet(ing('vanilla-extract', 0.5, 'tsp'))],
     steps: cook('Mix everything except the chocolate chips in a large mug.\nSprinkle the chocolate chips on top.') },
