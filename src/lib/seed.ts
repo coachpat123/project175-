@@ -139,6 +139,12 @@ export const COOKIES: FoodSeed[] = [
   ['toll-house-cookie-1', 'Toll House cookie (1)', '21:30', [120, 1, 17, 6], [['Toll House cookie dough (tub)', 2, 'Tbsp (28 g)']]],
 ];
 
+// Häagen-Dazs pint (label: 2/3 cup 132 g = 340 kcal; container 910 kcal).
+export const HAAGEN: FoodSeed[] = [
+  ['haagen-dazs-serving', 'Häagen-Dazs ice cream (⅔ cup)', '22:00', [340, 6, 36, 20], [['Häagen-Dazs ice cream', 1, 'serving (⅔ cup, 132 g)']]],
+  ['haagen-dazs-pint', 'Häagen-Dazs ice cream (whole pint)', '22:00', [910, 15, 93, 53], [['Häagen-Dazs ice cream', 1, 'pint (14 fl oz)']]],
+];
+
 /** One-time food batches; each key marks a batch as added on a device. */
 export const FOOD_BATCHES: [key: string, list: FoodSeed[], orderBase: number][] = [
   ['seedFoods2', MAIN_FOODS, -100],
@@ -146,6 +152,7 @@ export const FOOD_BATCHES: [key: string, list: FoodSeed[], orderBase: number][] 
   ['seedFoods4', STAPLES, -110],
   ['seedFoods5', SNACKS, -40],
   ['seedFoods6', MILK, -45],
+  ['seedFoods7', HAAGEN, -35],
   ['seedFoods7', COOKIES, -35],
 ];
 

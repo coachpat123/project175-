@@ -790,6 +790,9 @@ try {
     check('2% milk options: 1 cup 130 kcal, 2 cups 260 kcal', !!milk1 && !!milk2 && !milk1.archived && dl.recipeVersions.find((v) => v.id === milk1.currentVersionId)?.kcal === 130 && dl.recipeVersions.find((v) => v.id === milk2.currentVersionId)?.kcal === 260);
     const cali = dl.recipes.find((r) => r.id === 'rc-cali-chicken'), caliV = cali && dl.recipeVersions.find((v) => v.id === cali.currentVersionId);
     check('Cali chicken added as a dinner with nutrition from its ingredients', !!cali && !cali.archived && cali.category === 'dinner' && caliV.ingredients.length === 7 && caliV.kcal > 700 && caliV.protein > 60, caliV && `${Math.round(caliV.kcal)} kcal ${Math.round(caliV.protein)} P`);
+    const hd1 = dl.recipes.find((r) => r.id === 'rc-haagen-dazs-serving'), hd2 = dl.recipes.find((r) => r.id === 'rc-haagen-dazs-pint');
+    const hv = (r) => dl.recipeVersions.find((v) => v.id === r.currentVersionId);
+    check('Häagen-Dazs: ⅔ cup 340 kcal / 6 P, pint 910 kcal / 15 P, both desserts', !!hd1 && !!hd2 && hv(hd1).kcal === 340 && hv(hd1).protein === 6 && hv(hd2).kcal === 910 && hv(hd2).protein === 15 && hd1.category === 'dessert' && hd2.category === 'dessert');
     const jerky = dl.recipes.find((r) => r.id === 'rc-solely-fruit-jerky');
     check('Solely fruit jerky is a one-tap snack at 80 kcal', jerky?.category === 'snack' && !jerky.archived && dl.recipeVersions.find((v) => v.id === jerky.currentVersionId)?.kcal === 80);
     check('No duplicate recipe names', new Set(dl.recipes.filter((r) => !r.archived).map((r) => r.name.toLowerCase())).size === dl.recipes.filter((r) => !r.archived).length);

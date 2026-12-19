@@ -118,6 +118,7 @@ export const FOOD_LIBRARY: LibFood[] = [
   f('everything-seasoning', 'Everything bagel seasoning', 'Fats & extras', 400, 15, 30, 25, [{ label: 'tsp', grams: 3 }], [0, 1], 'Spices'),
   f('monterey-jack', 'Monterey Jack cheese', 'Dairy', 373, 24.5, 0.7, 30.3, [{ label: '¼ cup shredded', grams: 28 }, oz(1)]),
   f('mushrooms', 'Mushrooms, sautéed', 'Fruit & veg', 26, 3.6, 4, 0.3, [{ label: '½ cup', grams: 54 }, { label: 'cup', grams: 108 }]),
+  f('haagen-dazs', 'Häagen-Dazs ice cream', 'Fats & extras', 257.6, 4.5, 27.3, 15.2, [{ label: '⅔ cup', grams: 132 }, { label: 'pint', grams: 353 }], [0, 1], 'Frozen'),
   f('fruit-jerky', 'Solely organic fruit jerky', 'Fruit & veg', 348, 4.3, 73.9, 0, [{ label: 'strip', grams: 23 }], [0, 1], 'Snacks'),
   f('ice', 'Ice', 'Fats & extras', 0, 0, 0, 0, [{ label: 'cup', grams: 140 }], [0, 1], 'Other'),
   f('salt', 'Salt', 'Fats & extras', 0, 0, 0, 0, [{ label: 'tsp', grams: 6 }], [0, 1], 'Spices'),
