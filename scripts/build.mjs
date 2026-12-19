@@ -19,6 +19,7 @@ function finish() {
     if (f === 'index.html' || f === 'sw.js') writeFileSync(`${out}/${f}`, readFileSync(`public/${f}`, 'utf8').replaceAll('__V__', v));
     else cpSync(`public/${f}`, `${out}/${f}`);
   }
+  writeFileSync(`${out}/version.json`, JSON.stringify({ v }));
   console.log(`build ${v}: app.js ${(js.length / 1024).toFixed(0)} KB, app.css ${(css.length / 1024).toFixed(0)} KB`);
 }
 rmSync(out, { recursive: true, force: true }); mkdirSync(out);

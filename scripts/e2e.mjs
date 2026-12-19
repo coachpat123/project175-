@@ -1163,6 +1163,43 @@ try {
     await cl2.close();
   }
 
+  /* ---------- 8r. Update check ---------- */
+  {
+    const { ctx: cu2, page: pu2 } = await newPage();
+    await openApp(pu2);
+    await pu2.waitForTimeout(3500);
+    check('No update bar when the app is current', await pu2.locator('[data-testid=update-bar]').count() === 0);
+    await pu2.route('**/version.json*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ v: 'newer12345' }) }));
+    await pu2.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await pu2.waitForTimeout(500);
+    check('Coming back to the app with a newer version live shows "New version available"', await pu2.locator('[data-testid=update-bar]').isVisible());
+    await pu2.unroute('**/version.json*');
+    await Promise.all([pu2.waitForNavigation(), pu2.click('[data-testid=update-bar]')]);
+    await pu2.waitForSelector('[data-testid^=page-]'); await pu2.waitForTimeout(3500);
+    check('Tapping it reloads into the latest version', await pu2.locator('[data-testid=update-bar]').count() === 0);
+    await cu2.close();
+  }
+
+  /* ---------- 8s. Sort saved meals ---------- */
+  {
+    const { ctx: cs, page: ps } = await newPage();
+    await openApp(ps); await tab(ps, 'today');
+    const order = () => ps.locator('.favs [data-testid^=fav-]').evaluateAll((e) => e.map((x) => x.querySelector('b').textContent));
+    await ps.click('[data-testid=favsort-az]'); await ps.waitForTimeout(100);
+    const az = await order();
+    check('A–Z sorts saved meals alphabetically', az.length > 3 && az.every((n, i) => i === 0 || az[i - 1].localeCompare(n) <= 0), az.slice(0, 4).join(' | '));
+    await ps.click('[data-testid=favsort-protein]'); await ps.waitForTimeout(100);
+    const dps = await dump(ps); const pOf = (name) => { const r = dps.recipes.find((x) => x.name === name && x.favorite && !x.archived); return dps.recipeVersions.find((v) => v.id === r.currentVersionId)?.protein ?? -1; };
+    const pr = await order();
+    check('Protein sorts highest protein first', pr.every((n, i) => i === 0 || pOf(pr[i - 1]) >= pOf(n)));
+    await ps.click('[data-testid=favsort-recent]');
+    const target = pr[pr.length - 1];
+    await ps.locator('.favs [data-testid^=fav-]', { hasText: target }).first().click(); await ps.waitForTimeout(250);
+    check('Recent puts the meal you just logged first', (await order())[0] === target, (await order())[0]);
+    await ps.reload(); await ps.waitForSelector('[data-testid^=page-]'); await tab(ps, 'today');
+    check('Sort choice is remembered', await ps.locator('[data-testid=favsort-recent][aria-pressed=true]').count() === 1);
+    await cs.close();
+  }
+
   /* ---------- 9. Tabs, layout, dead buttons ---------- */
   {
     const { ctx: c7, page: p7 } = await newPage();

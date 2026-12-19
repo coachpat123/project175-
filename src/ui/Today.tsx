@@ -206,9 +206,22 @@ export function NutritionCard({ compact }: { compact?: boolean }) {
 
 export function QuickFavorites() {
   const c = useApp();
-  const favs = c.data.recipes.filter((r) => r.favorite && !r.archived).sort((a, b) => a.order - b.order);
+  const [sort, setSort] = useState<'recent' | 'az' | 'protein'>(() => { try { return (localStorage.getItem('p175.favSort') as 'recent' | 'az' | 'protein') || 'recent'; } catch { return 'recent'; } });
+  const pick = (v: typeof sort) => { setSort(v); try { localStorage.setItem('p175.favSort', v); } catch { /* ignore */ } };
+  const lastEaten = new Map<string, number>();
+  for (const m of c.data.meals) if (m.recipeId) lastEaten.set(m.recipeId, Math.max(lastEaten.get(m.recipeId) ?? 0, m.createdAt));
+  const prot = (id: string) => c.data.recipeVersions.find((x) => x.id === c.data.recipes.find((r) => r.id === id)?.currentVersionId)?.protein ?? -1;
+  const favs = c.data.recipes.filter((r) => r.favorite && !r.archived).sort((a, b) =>
+    sort === 'az' ? a.name.localeCompare(b.name)
+      : sort === 'protein' ? prot(b.id) - prot(a.id) || a.name.localeCompare(b.name)
+        // recent: last eaten first; never-eaten after, newest added first
+        : (lastEaten.get(b.id) ?? 0) - (lastEaten.get(a.id) ?? 0) || b.createdAt - a.createdAt || a.order - b.order);
   if (!favs.length) return null;
   return (
+    <>
+    <div className="fav-sort" role="group" aria-label="Sort saved meals">
+      {([['recent', 'Recent'], ['az', 'A–Z'], ['protein', 'Protein']] as const).map(([v, l]) => <button key={v} type="button" className={cx('chip', sort === v && 'on')} aria-pressed={sort === v} onClick={() => pick(v)} data-testid={`favsort-${v}`}>{l}</button>)}
+    </div>
     <div className="favs" role="list" aria-label="Saved meals">
       {favs.map((r) => {
         const v = c.data.recipeVersions.find((x) => x.id === r.currentVersionId);
@@ -219,6 +232,7 @@ export function QuickFavorites() {
         );
       })}
     </div>
+    </>
   );
 }
 

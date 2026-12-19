@@ -37,3 +37,34 @@ bootData()
 if ('serviceWorker' in navigator && location.protocol !== 'file:' && !location.search.includes('nosw')) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
 }
+
+// ---- Update check: a home-screen app can stay in memory for days, so look for a newer build
+// whenever it comes back to the screen, and offer a one-tap update.
+const myVersion = (() => { const s = document.querySelector('script[src*="app.js"]') as HTMLScriptElement | null; return s ? new URL(s.src).searchParams.get('v') : null; })();
+let updateShown = false;
+async function applyUpdate() {
+  try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch { /* ignore */ }
+  try { for (const k of await caches.keys()) if (k.startsWith('p175-')) await caches.delete(k); } catch { /* ignore */ }
+  location.reload();
+}
+function showUpdateBar() {
+  if (updateShown) return; updateShown = true;
+  const bar = document.createElement('button');
+  bar.type = 'button'; bar.className = 'update-bar'; bar.setAttribute('data-testid', 'update-bar');
+  bar.innerHTML = '<b>New version available</b><span>Tap to update</span>';
+  bar.onclick = () => { bar.disabled = true; bar.innerHTML = '<b>Updating…</b>'; applyUpdate(); };
+  document.body.appendChild(bar);
+}
+export async function checkForUpdate(): Promise<boolean> {
+  if (!myVersion || location.protocol === 'file:') return false;
+  try {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) return false;
+    const { v } = await r.json() as { v?: string };
+    if (v && v !== myVersion) { showUpdateBar(); return true; }
+  } catch { /* offline */ }
+  return false;
+}
+setTimeout(checkForUpdate, 3000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+setInterval(checkForUpdate, 30 * 60 * 1000);
