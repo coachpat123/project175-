@@ -103,3 +103,4 @@ h2,h3,.bignum,.dial b,.exname b{letter-spacing:-.038em;font-weight:800}
 .fuel .toggle{font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+.log-weight-cta{display:inline-flex;align-items:center;gap:5px;margin-top:4px;padding:8px 13px;border-radius:999px;background:var(--ac,#4c8dff);color:#fff!important;font-size:14px!important;font-weight:800;white-space:nowrap}

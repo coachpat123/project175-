@@ -99,7 +99,7 @@ function WeightCard() {
     <Card testid="weight-card" className="weightcard">
       <button type="button" className="bignum-btn" onClick={() => openWeight(c, date)} data-testid="open-weight" aria-label="Log or edit weight">
         <span className="k">Weight · {date === c.today ? 'today' : fmtDate(date)}</span>
-        <span className="bignum">{ck?.weight != null ? fmt(ck.weight, 1) : <em>Log</em>}<small>{ck?.weight != null ? ' lb' : ''}</small></span>
+        <span className="bignum">{ck?.weight != null ? fmt(ck.weight, 1) : <em className="log-weight-cta"><Icon name="plus" size={16} /> Log weight</em>}<small>{ck?.weight != null ? ' lb' : ''}</small></span>
       </button>
       <div className="weight-meta">
         <div><span className="k">7-day avg</span><b>{lastAvg ? fmt(lastAvg.avg, 1) : '—'}</b>
