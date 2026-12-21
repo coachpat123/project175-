@@ -674,10 +674,13 @@ try {
   {
     const { ctx: ce, page: pe } = await newPage();
     await openApp(pe);
-    await pe.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => { const tx = r.result.transaction(['profile', 'meta'], 'readwrite'); tx.objectStore('meta').delete('chickenBowl32'); const st = tx.objectStore('profile'); const q = st.getAll(); q.onsuccess = () => st.put({ ...q.result[0], name: 'Patrick' }); tx.oncomplete = () => { r.result.close(); res(); }; }; }));
+    await pe.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => { const tx = r.result.transaction(['profile', 'meta'], 'readwrite'); tx.objectStore('meta').delete('chickenBowl32'); tx.objectStore('meta').delete('mondayAbs1221'); const st = tx.objectStore('profile'); const q = st.getAll(); q.onsuccess = () => st.put({ ...q.result[0], name: 'Patrick' }); tx.oncomplete = () => { r.result.close(); res(); }; }; }));
     await pe.reload(); await pe.waitForSelector('[data-testid=page-today]');
     let de = await dump(pe);
     const cb = () => de.recipeVersions.find((v) => v.id === de.recipes.find((r) => r.id === 'rc-chicken-bowl').currentVersionId);
+    { const progs = de.programs.sort((a, b) => b.createdAt - a.createdAt); const mon = progs[0].days['1'].items.map((i) => i.exerciseId);
+      check('Monday abs: decline sit-ups (25 lb) + Russian twists replace the ab wheel', !mon.includes('ex-ab-wheel') && mon.includes('ex-decline-situp') && mon.includes('ex-russian-twist')
+        && progs[0].days['1'].items.find((i) => i.exerciseId === 'ex-decline-situp').refWeight === 25 && de.exercises.some((e) => e.id === 'ex-russian-twist'), mon.join(',')); }
     check("Patrick's chicken bowl is 32 g protein (calories kept, unknowns stay unknown)", cb().protein === 32 && cb().kcal === 715 && cb().fat === null);
     await tab(pe, 'eat'); await pe.click('[data-testid=eat-seg] >> text=Recipes'); await pe.waitForTimeout(200);
     await pe.click('[data-testid=open-rc-chicken-bowl]'); await pe.click('[data-testid=detail-log]').catch(async () => { await pe.getByRole('button', { name: /^log/i }).first().click(); });

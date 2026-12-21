@@ -145,9 +145,10 @@ export function sessionGoal(i: { prev: { weight: number; reps: number; warmup?: 
   const top = Math.max(...work.map((p) => p.weight));
   const atTop = work.filter((p) => p.weight === top);
   const low = Math.min(...atTop.map((p) => p.reps));
-  if (i.flagged) return { weight: i.bodyweight ? null : top, reps: low, why: 'hold — symptom flagged' };
-  if (low >= i.repMax) return i.bodyweight ? { weight: null, reps: i.repMax + 1, why: 'all sets hit the top — one more rep' } : { weight: top + i.increment, reps: i.repMin, why: `all sets hit ${i.repMax} — add ${+i.increment.toFixed(2)} lb` };
-  return { weight: i.bodyweight ? null : top, reps: Math.min(low + 1, i.repMax), why: 'one more rep than last time' };
+  const bw = i.bodyweight && top === 0; // body-weight moves done holding a plate progress like weighted ones
+  if (i.flagged) return { weight: bw ? null : top, reps: low, why: 'hold — symptom flagged' };
+  if (low >= i.repMax) return bw ? { weight: null, reps: i.repMax + 1, why: 'all sets hit the top — one more rep' } : { weight: top + i.increment, reps: i.repMin, why: `all sets hit ${i.repMax} — add ${+i.increment.toFixed(2)} lb` };
+  return { weight: bw ? null : top, reps: Math.min(low + 1, i.repMax), why: 'one more rep than last time' };
 }
 
 /** Previous completed working sets for the same exercise (exercise id encodes equipment). */

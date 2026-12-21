@@ -41,6 +41,8 @@ const EX: ExSeed[] = [
   ['sa-cable-ext', 'Single-arm cable triceps extension', 'isolation', 'cable', 2.5, true, h('High pulley, single handle, elbow at the side.', 'Extend fully and squeeze.', 'Control the return.', 'Elbow drifting forward.')],
   ['hammer', 'Dumbbell hammer curl', 'isolation', 'dumbbell', 2.5, false, h('Neutral grip, palms facing each other.', 'Curl keeping wrists neutral.', 'Lower under control.', 'Swinging with the hips.')],
   ['leg-ext', 'Leg extension', 'isolation', 'machine', 5, false, h('Knee lined up with the pivot, pad on the lower shin.', 'Extend fully and pause.', 'Lower slowly.', 'Kicking up fast and dropping.')],
+  ['decline-situp', 'Weighted decline sit-up', 'isolation', 'bodyweight', 5, false, h('Feet hooked on a decline bench, plate held on the chest.', 'Sit all the way up with control, ribs toward hips.', 'Lower slowly until the shoulder blades touch.', 'Yanking the neck or bouncing off the bench.')],
+  ['russian-twist', 'Russian twist', 'isolation', 'bodyweight', 5, false, h('Sit with knees bent, lean back to about 45°, plate or dumbbell at the chest.', 'Rotate through the ribs, touching the weight beside each hip.', 'Count each side as one rep.', 'Swinging only the arms while the torso stays still.')],
   ['decline-crunch', 'Weighted decline crunch', 'isolation', 'plates', 2.5, false, h('Feet hooked on a decline bench, plate on the chest.', 'Curl the spine up, ribs toward hips.', 'Lower one vertebra at a time.', 'Yanking the neck forward.')],
 ];
 
@@ -53,6 +55,9 @@ export function seedExercises(now: number): Exercise[] {
 
 export const pi = (exerciseId: string, sets: number, repMin: number, repMax: number, refNote: string, refWeight: number | null): PlanItem =>
   ({ exerciseId, sets, repMin, repMax, refNote, refWeight });
+
+/** Monday abs (Dec 21): weighted decline sit-ups + Russian twists instead of the ab wheel. */
+export const MONDAY_ABS = [pi('decline-situp', 3, 10, 15, '25 lb plate', 25), pi('russian-twist', 3, 16, 24, 'Total touches · 10–25 lb', 10)];
 
 /** Thursday — Legs + arms + abs (Dec 2026 update). */
 export const THURSDAY_V2: DayPlan = { title: 'Legs, arms & abs', type: 'lift', items: [

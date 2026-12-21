@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { loadAll, write, replaceAll, requestPersistence, SCHEMA_VERSION } from './lib/db';
 import { getSession, syncNow, queueRestore, resumeTracking, type Session } from './lib/sync';
-import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises, THURSDAY_V2_STORED, HAAGEN } from './lib/seed';
+import { seedData, mainFoodRecords, FOOD_BATCHES, seedExercises, THURSDAY_V2_STORED, HAAGEN, MONDAY_ABS } from './lib/seed';
 import { planPackAdditions, planPackActivate, mugPackAdditions, CATEGORY_BY_ID } from './lib/plan';
 import { LAVA_V2, nutritionFromIngredients } from './lib/recipes2';
 import { libraryPackAdditions, refreshSeedEstimates, categorizeOps, guessCategory, personalAdditions } from './lib/library';
@@ -279,6 +279,30 @@ export async function bootData(): Promise<AppData> {
     if (isPatrick(data) && p && p.name === 'Athlete') {
       ops.push({ store: 'profile', put: { ...p, name: 'Patrick', age: 28, heightIn: 72, startWeight: 150, goalWeight: 175, updatedAt: Date.now() } });
       if (data.meals.some((m) => m.id === 'm-mxpbpmge-w91c5f')) ops.push({ store: 'meals', del: 'm-mxpbpo8s-ae9lnu' });
+    }
+    await write(ops); data = await loadAll();
+  }
+  // Dec 21: Patrick swaps the ab wheel for weighted decline sit-ups (25 lb) + Russian twists on Mondays,
+  // from today on (earlier weeks keep what was planned). Today's workout gets them too, unless he already logged ab-wheel sets.
+  if (!data.meta.some((m) => m.key === 'mondayAbs1221')) {
+    const now = Date.now();
+    const today = localDate(now, data.profile[0]?.timezone);
+    const ops: Op[] = [{ store: 'meta', put: { key: 'mondayAbs1221', value: now } }];
+    const cur = programOn(data.programs, today);
+    const mon = cur?.days['1'];
+    if (isPatrick(data) && cur && mon && mon.items.some((i) => i.exerciseId === 'ex-ab-wheel')) {
+      for (const e of seedExercises(now)) if (!data.exercises.some((x) => x.id === e.id)) ops.push({ store: 'exercises', put: e });
+      const abs = MONDAY_ABS.map((i) => ({ ...i, exerciseId: `ex-${i.exerciseId}` }));
+      const at = mon.items.findIndex((i) => i.exerciseId === 'ex-ab-wheel');
+      const items = [...mon.items.slice(0, at), ...abs, ...mon.items.slice(at + 1)];
+      const day = { ...mon, items };
+      ops.push({ store: 'programs', put: { ...cur, id: `prog-monabs-${now.toString(36)}`, effectiveFrom: today, days: { ...cur.days, '1': day }, note: 'Monday abs → decline sit-ups + Russian twists', createdAt: now } });
+      await write(ops); data = await loadAll(); ops.length = 0;
+      for (const s of data.sessions) if (s.status === 'active' && s.title === mon.title) {
+        const wheel = s.exercises.find((x) => x.exerciseId === 'ex-ab-wheel');
+        if (wheel && data.sets.some((x) => x.sessionExerciseId === wheel.id)) continue;
+        ops.push({ store: 'sessions', put: upgradeSession(data, { ...s, exercises: s.exercises.filter((x) => x !== wheel) }, day) });
+      }
     }
     await write(ops); data = await loadAll();
   }
