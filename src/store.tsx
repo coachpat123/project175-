@@ -281,6 +281,8 @@ function isPatrick(d: AppData): boolean {
   return on('rc-chicken-rice') || on('rc-p-lemon-chicken') || on('rc-bagel') || !!d.profile[0]?.mealTemplate;
 }
 
+const recentLogs = new Map<string, number>();
+
 export function useAppState(initial: AppData): Ctx {
   const [data, setData] = useState<AppData>(initial);
   const dataRef = useRef(data);
@@ -317,6 +319,13 @@ export function useAppState(initial: AppData): Ctx {
 
   const commit = useCallback(async (ops: Op[], opts: { toast?: string; undo?: boolean } = {}) => {
     const before = dataRef.current;
+    // A double tap on a Log button logs the same food twice within a second; ignore the second tap.
+    const fresh = ops.filter((o) => o.store === 'meals' && o.put && !before.meals.some((m) => m.id === (o.put as { id: string }).id)).map((o) => { const m = o.put as { name: string; date: string }; return `${m.date}|${m.name}`; });
+    if (fresh.length) {
+      const now = Date.now();
+      if (fresh.every((k) => now - (recentLogs.get(k) ?? 0) < 1200)) return true;
+      for (const k of fresh) recentLogs.set(k, now);
+    }
     const inv = opts.undo ? inverse(before, ops) : null;
     try {
       await write(ops);

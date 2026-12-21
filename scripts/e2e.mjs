@@ -272,6 +272,7 @@ try {
   const D1 = addDays(TODAY, 1);
   await page.click('[aria-label="Next day"]');
   await page.click('[data-testid=amount-pick]'); await page.click('[data-testid=amtpick-rc-shake]'); await page.click('[data-testid=amt-half]');
+  await page.waitForTimeout(1300); // a person can't log twice within the double-tap guard
   await page.click('[data-testid=amount-pick]'); await page.click('[data-testid=amtpick-rc-shake]'); await page.click('[data-testid=amt-half]');
   await page.waitForTimeout(200);
   check('Two half shakes = 745 kcal', (await text(page, '[data-testid=eaten-kcal]')) === '745');
@@ -281,6 +282,7 @@ try {
   check('Full starter day ≈ 2,899 kcal', (await text(page, '[data-testid=eaten-kcal]')) === '2,899');
   check('Unknown protein shows partial coverage', /partial/i.test(await text(page, '[data-testid=total-protein]')) && await page.locator('[data-testid=partial-note]').isVisible());
   check('Remaining shows "1 kcal left", never negative', /1 kcal left/.test(await text(page, '[data-testid=remaining-kcal]')));
+  await page.waitForTimeout(1300);
   await page.click('[data-testid=fav-rc-travel-snack]');
   await page.waitForTimeout(150);
   check('Excess shows as "… kcal over"', /374 kcal over/.test(await text(page, '[data-testid=remaining-kcal]')));
@@ -689,6 +691,13 @@ try {
     de = await dump(pe);
     const after = de.meals.filter((m) => m.recipeId === 'rc-chicken-bowl' && m.date === TODAY);
     check('Saving an edited recipe closes the editor and updates today\'s log of it', logged.length >= 1 && await pe.locator('[data-testid=recipe-editor]').count() === 0 && after.every((m) => m.fat === 20 * m.amount && m.protein === 32 * m.amount), `${logged.length} logged`);
+    await tab(pe, 'today');
+    const fav = pe.locator('[data-testid^=fav-]').first(); const n0 = (await dump(pe)).meals.length;
+    await fav.dblclick(); await pe.waitForTimeout(400);
+    const n1 = (await dump(pe)).meals.length;
+    await pe.waitForTimeout(1300); await fav.click(); await pe.waitForTimeout(1500); await fav.click(); await pe.waitForTimeout(400);
+    const n2 = (await dump(pe)).meals.length;
+    check('A double tap on Log logs once; tapping again later still logs', n1 === n0 + 1 && n2 === n1 + 2, `${n0}→${n1}→${n2}`);
     await ce.close();
   }
 

@@ -358,7 +358,9 @@ function Reminders() {
   const p = c.profile;
   const out: unknown[] = [];
   const wd = weekday(c.today);
-  if (p.reminders.backup && (!p.lastBackupAt || Date.now() - p.lastBackupAt > 7 * 864e5))
+  // Signed in to sync = backed up; only nag about file backups when sync is off or failing.
+  const synced = !!c.sync.session && c.sync.status !== 'error';
+  if (p.reminders.backup && !synced && (!p.lastBackupAt || Date.now() - p.lastBackupAt > 7 * 864e5))
     out.push(<div key="b" className="notice"><span>{p.lastBackupAt ? 'Weekly backup due.' : 'No backup yet — data lives only on this device.'}</span><Btn small onClick={() => c.setTab('plan')}>Back up</Btn></div>);
   if (p.reminders.prep && (wd === 0 || wd === 3))
     out.push(<div key="p" className="notice"><span>Meal prep day — build a shopping list.</span><Btn small onClick={() => { sessionStorage.setItem('eatTab', 'prep'); c.setTab('eat'); }}>Prep</Btn></div>);
