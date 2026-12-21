@@ -985,7 +985,7 @@ try {
     const after = Array.from({ length: 9 }, (_, i) => titleAt(dw, addDays(target, i)));
     const restAt = before.findIndex((t, i) => i > 0 && t === 'REST');
     check('Push to tomorrow: today rest, tomorrow gets today\'s workout', after[0] === 'REST' && after[1] === before[0], `${before.join('|')} → ${after.join('|')}`);
-    check('Following workouts slide one day until the next rest day; later days unchanged', after.slice(1, restAt + 1).every((t, i) => t === before[i]) && after.slice(restAt + 1).every((t, i) => t === before[restAt + 1 + i]));
+    check('Following workouts slide one day up to the rest day, which stays a rest day; later days unchanged', after.slice(1, restAt).every((t, i) => t === before[i]) && after.slice(restAt).every((t, i) => t === before[restAt + i]));
     check('Workout card shows a rest day after pushing', /Rest|rest/.test(await text(pw, '[data-testid=workout-card]')));
     await pw.click('[data-testid=toast-undo]').catch(() => {}); await pw.waitForTimeout(250);
     dw = await dump(pw);

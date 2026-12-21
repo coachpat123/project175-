@@ -257,6 +257,20 @@ export async function bootData(): Promise<AppData> {
     }
     await write(ops); data = await loadAll();
   }
+  // Dec 21: the Dec 17 push carried Saturday's workout onto Sunday Dec 20, Patrick's rest day. Put the rest day back
+  // and remove the empty Sunday session it started (only if no working sets were logged).
+  if (!data.meta.some((m) => m.key === 'restSun1220')) {
+    const ops: Op[] = [{ store: 'meta', put: { key: 'restSun1220', value: Date.now() } }];
+    const o = data.overrides.find((x) => x.id === '2026-12-20');
+    if (isPatrick(data) && o && o.weekday === 6 && /^Pushed from/.test(o.note ?? '')) {
+      ops.push({ store: 'overrides', del: o.id });
+      for (const s of data.sessions) if (s.date === '2026-12-20' && s.status === 'active' && !data.sets.some((x) => x.sessionId === s.id && !x.warmup)) {
+        ops.push({ store: 'sessions', del: s.id });
+        for (const x of data.sets) if (x.sessionId === s.id) ops.push({ store: 'sets', del: x.id });
+      }
+    }
+    await write(ops); data = await loadAll();
+  }
   return data;
 }
 

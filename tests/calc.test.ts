@@ -496,7 +496,7 @@ test('build my day: hits calories and protein, never touches eaten or locked mea
   assert.ok(low.recs.some((r) => r.r.category === 'shake'));
 });
 
-test('push workout to tomorrow: shifts until a rest day absorbs it, next week unchanged', async () => {
+test('push workout to tomorrow: shifts up to the rest day, keeps the rest day, next week unchanged', async () => {
   const { pushWorkout, planFor } = await import('../src/lib/calc');
   const d = seeded();
   // find a lift day
@@ -509,8 +509,18 @@ test('push workout to tomorrow: shifts until a rest day absorbs it, next week un
   assert.equal(after[0].plan.type, 'rest');
   assert.equal(after[1].plan.title, before[0]);
   const restIdx = before.findIndex((t, i) => i > 0 && planFor(d.programs, d.overrides, addDays(date, i)).plan.type === 'rest');
-  for (let i = 1; i <= restIdx; i++) assert.equal(after[i].plan.title, before[i - 1], `day ${i}`);
-  for (let i = restIdx + 1; i < 14; i++) assert.equal(after[i].plan.title, before[i], `day ${i} unchanged`);
-  assert.equal(r.dropped, null);
+  for (let i = 1; i < restIdx; i++) assert.equal(after[i].plan.title, before[i - 1], `day ${i}`);
+  for (let i = restIdx; i < 14; i++) assert.equal(after[i].plan.title, before[i], `day ${i} unchanged (rest day kept)`);
+  assert.equal(r.dropped, restIdx > 1 ? before[restIdx - 1] : null);
   assert.equal(pushWorkout(d.programs, ov, date).ops.length, 0, 'a rest day cannot be pushed');
+});
+
+test('push workout the day before a rest day uses the rest day', async () => {
+  const { pushWorkout, planFor } = await import('../src/lib/calc');
+  const d = seeded();
+  let date = '2026-12-14'; while (!(planFor(d.programs, d.overrides, date).plan.type === 'lift' && planFor(d.programs, d.overrides, addDays(date, 1)).plan.type === 'rest')) date = addDays(date, 1);
+  const title = planFor(d.programs, d.overrides, date).plan.title;
+  const r = pushWorkout(d.programs, d.overrides, date, 0);
+  assert.equal(r.dropped, null);
+  assert.deepEqual(r.moves.map((m) => m.title), [title]);
 });

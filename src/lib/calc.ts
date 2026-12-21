@@ -182,6 +182,9 @@ export function pushWorkout(programs: ProgramVersion[], overrides: ScheduleOverr
     const d = addDays(date, i);
     const here = planFor(programs, overrides, d);
     const natural = weekday(d);
+    // The weekly rest day stays a rest day; the workout that would land on it is skipped for this week.
+    // (Only a push right before a rest day uses it, or the push would just be a skip.)
+    if (here.plan.type === 'rest' && i > 1) return { ops, moves, dropped: carryTitle };
     ops.push(carry === natural && !overrides.some((o) => o.id === d && o.weekday !== natural)
       ? { store: 'overrides', del: d }
       : { store: 'overrides', put: { id: d, weekday: carry, note: `Pushed from ${addDays(d, -1)}`, createdAt: now } });
