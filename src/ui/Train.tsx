@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useApp, uid, type Op } from '../store';
 import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, cx, Toggle, Scale, TextInput } from './kit';
 import { addDays, fmtDate, weekStart, dayName, weekday, diffDays } from '../lib/dates';
-import { planFor, previousSets, progression, programOn, fmtW } from '../lib/calc';
+import { planFor, previousSets, progression, programOn, fmtW, sessionGoal } from '../lib/calc';
 import { WorkoutExport } from './Today';
 import { workoutMinutes } from '../lib/summary';
 import { activeSession, startSession, saveSession, newSet, programChange, templateEffectiveDefault, buildSession, upgradeSession } from '../actions';
@@ -131,11 +131,12 @@ function SetRow({ s, se, ex, index, side, warm, logged, sugg }: RowProps) {
 }
 
 /* ---------------- Exercise block ---------------- */
-function suggestFor(c: ReturnType<typeof useApp>, s: Session, se: SessionExercise, ex: Exercise, prev: SetLog[], logs: SetLog[], index: number, side: SetLog['side'], warm: boolean) {
+/** Pre-filled values for a set: today's goal (weight × target reps), not a copy of last time. */
+function suggestFor(c: ReturnType<typeof useApp>, s: Session, se: SessionExercise, ex: Exercise, prev: SetLog[], logs: SetLog[], index: number, side: SetLog['side'], warm: boolean, goal?: { weight: number | null; reps: number } | null) {
   const prevRowToday = logs.filter((l) => !l.warmup && l.side === side && l.index < index).sort((a, b) => b.index - a.index)[0];
   const pm = prev.find((p) => p.index === index && p.side === side) ?? prev.filter((p) => p.side === side)[index] ?? prev[prev.length - 1];
-  let weight = ex.approvedNext?.weight ?? pm?.weight ?? se.refWeight ?? 0;
-  let reps = ex.approvedNext ? ex.approvedNext.reps ?? se.repMin : pm?.reps ?? se.repMin;
+  let weight = goal?.weight ?? ex.approvedNext?.weight ?? pm?.weight ?? se.refWeight ?? 0;
+  let reps = goal?.reps ?? (ex.approvedNext ? ex.approvedNext.reps ?? se.repMin : pm?.reps ?? se.repMin);
   if (prevRowToday) weight = prevRowToday.weight;
   if (warm) { weight = Math.round((weight * 0.5) / 5) * 5; reps = 8; }
   return { weight, reps };
@@ -173,11 +174,15 @@ function ExerciseBlock({ s, se, idx, open, setOpen, onDone }: { s: Session; se: 
     const curEq = [ex.machineName, ex.grip, ex.seat].filter(Boolean).join(' · ');
     return pse && pse.equipment !== curEq ? pse.equipment || 'none noted' : null;
   })();
+  const goal = sessionGoal({ prev, repMin: se.repMin, repMax: se.repMax, refWeight: se.refWeight ?? null, increment: ex.increment || 5,
+    bodyweight: ex.loadType === 'bodyweight', flagged,
+    approved: ex.approvedNext && ex.approvedNext.approvedAt < s.startedAt && !prev.some((p) => !p.warmup && p.weight >= ex.approvedNext!.weight) ? ex.approvedNext : null });
+  const goalText = goal ? `${goal.weight != null ? `${fmt(goal.weight, 2)} × ` : ''}${goal.reps}${goal.weight == null ? ' reps' : ''}` : null;
   return (
     <section className={cx('exblock', open && 'open', se.skipped && 'skipped', (complete || se.done) && 'complete')} data-testid={`ex-${ex.id}`}>
       <div className="exhead-row">
         <button type="button" className="exhead" onClick={() => setOpen(!open)} aria-expanded={open}>
-          <span className="exname"><b>{ex.name}</b><small>{se.sets}×{se.repMin}–{se.repMax}{se.refNote && !prev.length ? ` · start ${se.refNote}` : ''}{se.skipped ? ' · skipped' : se.done && !complete ? ' · done early' : ''}</small></span>
+          <span className="exname"><b>{ex.name}</b><small>{se.sets}×{se.repMin}–{se.repMax}{goalText ? ` · goal ${goalText}` : se.refNote && !prev.length ? ` · start ${se.refNote}` : ''}{se.skipped ? ' · skipped' : se.done && !complete ? ' · done early' : ''}</small></span>
           <span className={cx('excount', (complete || se.done) && 'ok')}>{doneCount}/{se.sets * sides.length}</span>
         </button>
         {!se.skipped && <button type="button" className={cx('exdone', (complete || se.done) && 'on')} aria-pressed={complete || se.done} aria-label={se.done ? `Reopen ${ex.name}` : `Done with ${ex.name}, go to next`}
@@ -186,6 +191,7 @@ function ExerciseBlock({ s, se, idx, open, setOpen, onDone }: { s: Session; se: 
       {open && !se.skipped && (
         <div className="exbody">
           <p className="prev" data-testid="prev-sets"><span className="k">Previous</span> {prevText}</p>
+          {goal && goalText && <p className="prev goal" data-testid="goal-sets"><span className="k">Goal</span> <b>{goalText}</b> each set <small className="muted">· {goal.why}{!prev.length && se.refNote ? ` (${se.refNote})` : ''}</small></p>}
           <p className="muted small">{LOAD_LABEL[ex.loadType]}{ex.unilateral ? ' · log each side' : ''}{[ex.machineName, ex.grip, ex.seat].filter(Boolean).length ? ` · ${[ex.machineName, ex.grip, ex.seat && `seat ${ex.seat}`].filter(Boolean).join(' · ')}` : ''}</p>
           {equipChanged && <p className="warn small">Equipment changed since last time (was: {equipChanged}). Compare loads with care.</p>}
           {ex.approvedNext && <p className="accent small">Approved target: {fmtW(ex.approvedNext.weight)}{ex.approvedNext.reps ? ` × ${ex.approvedNext.reps}` : ''}</p>}
@@ -194,7 +200,7 @@ function ExerciseBlock({ s, se, idx, open, setOpen, onDone }: { s: Session; se: 
           {rows.map((rw) => {
             const lg = logs.find((l) => l.warmup === rw.warm && l.index === rw.index && l.side === rw.side);
             return <SetRow key={`${rw.warm ? 'w' : 's'}${rw.index}${rw.side}`} s={s} se={se} ex={ex} index={rw.index} side={rw.side} warm={rw.warm} logged={lg}
-              sugg={suggestFor(c, s, se, ex, prev, logs, rw.index, rw.side, rw.warm)} />;
+              sugg={suggestFor(c, s, se, ex, prev, logs, rw.index, rw.side, rw.warm, goal)} />;
           })}
           {complete && <ProgressionPanel s={s} se={se} ex={ex} logs={working} flagged={flagged} mutate={mutate} />}
           <div className="exactions">

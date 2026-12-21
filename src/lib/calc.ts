@@ -135,6 +135,21 @@ export function progression(i: ProgressionInput): ProgressionResult {
 
 export const fmtW = (w: number) => `${+w.toFixed(2)} lb`;
 
+/** Today's target for an exercise, from last time: one more rep at the same weight until every set reaches the
+ *  top of the rep range, then add weight and start again at the bottom. No history → the plan's starting weight. */
+export function sessionGoal(i: { prev: { weight: number; reps: number; warmup?: boolean }[]; repMin: number; repMax: number; refWeight: number | null;
+  increment: number; bodyweight: boolean; flagged: boolean; approved?: { weight: number; reps: number | null } | null }): { weight: number | null; reps: number; why: string } | null {
+  if (i.approved) return { weight: i.approved.weight, reps: i.approved.reps ?? i.repMin, why: 'approved after last session' };
+  const work = i.prev.filter((p) => !p.warmup && p.reps > 0);
+  if (!work.length) return i.refWeight != null ? { weight: i.refWeight, reps: i.repMin, why: 'starting weight' } : i.bodyweight ? { weight: null, reps: i.repMin, why: 'first time' } : null;
+  const top = Math.max(...work.map((p) => p.weight));
+  const atTop = work.filter((p) => p.weight === top);
+  const low = Math.min(...atTop.map((p) => p.reps));
+  if (i.flagged) return { weight: i.bodyweight ? null : top, reps: low, why: 'hold — symptom flagged' };
+  if (low >= i.repMax) return i.bodyweight ? { weight: null, reps: i.repMax + 1, why: 'all sets hit the top — one more rep' } : { weight: top + i.increment, reps: i.repMin, why: `all sets hit ${i.repMax} — add ${+i.increment.toFixed(2)} lb` };
+  return { weight: i.bodyweight ? null : top, reps: Math.min(low + 1, i.repMax), why: 'one more rep than last time' };
+}
+
 /** Previous completed working sets for the same exercise (exercise id encodes equipment). */
 export function previousSets(sessions: Session[], sets: SetLog[], exerciseId: string, beforeSessionId: string | null, beforeDate: ISODate): SetLog[] {
   const candidates = sessions
