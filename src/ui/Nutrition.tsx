@@ -7,7 +7,7 @@ import { useApp, uid, type Op } from '../store';
 import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, Toggle, fmt, parseNum, str, copyText, cx } from './kit';
 import { Search, Amount, type Item } from './FoodFlow';
 import { addDays, fmtDate, fmtClock, weekStart, dayName, weekday, range, localDate } from '../lib/dates';
-import { goalOn, remaining, dayTotals } from '../lib/calc';
+import { goalOn, remaining, dayTotals, scaleRecipe } from '../lib/calc';
 import { logRecipe, uncompletePlanned } from '../actions';
 import { normUnit, fmtQty, isDryMix, dessertMode, setDessertMode, versionOf, plannedTotals, suggestions, fillWeek, copyWeek, prepWindow, groceryFor, prepNeeds, defaultSplit, reminders, planPackActivate } from '../lib/plan';
 import { nutritionFromIngredients } from '../lib/recipes2';
@@ -290,7 +290,12 @@ export function RecipeEditor2({ recipe, preset }: { recipe?: Recipe; preset?: Re
       ...nutrition, instructions: steps.trim() || undefined, prepMin: parseNum(prep) ?? undefined, estimated: !manual && ings.some((i) => i.foodId?.startsWith('lib-')), createdAt: Date.now() };
     const tags = [...(recipe?.tags ?? []).filter((t) => t !== 'mug-cake'), ...(mug ? ['mug-cake'] : [])];
     const r: Recipe = { id: rid, name: nv.name, category: mug ? 'dessert' : cat || undefined, ...(tags.length ? { tags } : {}), favorite: recipe?.favorite ?? true, time, currentVersionId: nv.id, archived: false, order: recipe?.order ?? 0, createdAt: recipe?.createdAt ?? Date.now() };
-    if (await c.commit([{ store: 'recipeVersions', put: nv }, { store: 'recipes', put: r }], { toast: recipe ? `Saved ${r.name} (v${nv.version}) — past logs unchanged` : `Created ${r.name}` })) c.closeModal();
+    // Today's (and the open day's) logs of this recipe pick up the fix; older days keep what was logged.
+    const days = new Set([c.today, c.activeDate]);
+    const relog = recipe ? c.latest().meals.filter((m) => m.recipeId === rid && days.has(m.date)) : [];
+    const mealOps: Op[] = relog.map((m) => ({ store: 'meals', put: { ...m, ...scaleRecipe(nv, m.amount), name: nv.name, recipeVersionId: nv.id, updatedAt: Date.now() } }));
+    const toast = !recipe ? `Created ${r.name}` : relog.length ? `Saved ${r.name} — today's log updated, older days unchanged` : `Saved ${r.name} (v${nv.version}) — past logs unchanged`;
+    if (await c.commit([{ store: 'recipeVersions', put: nv }, { store: 'recipes', put: r }, ...mealOps], { toast, undo: !!recipe })) c.closeModal();
   };
   return (
     <div className="sheet-form" data-testid="recipe-editor">

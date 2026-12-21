@@ -668,6 +668,30 @@ try {
     await cn.close();
   }
 
+  /* ---------- 8h2. Editing a recipe fixes today's log of it ---------- */
+  {
+    const { ctx: ce, page: pe } = await newPage();
+    await openApp(pe);
+    await pe.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => { const tx = r.result.transaction(['profile', 'meta'], 'readwrite'); tx.objectStore('meta').delete('chickenBowl32'); const st = tx.objectStore('profile'); const q = st.getAll(); q.onsuccess = () => st.put({ ...q.result[0], name: 'Patrick' }); tx.oncomplete = () => { r.result.close(); res(); }; }; }));
+    await pe.reload(); await pe.waitForSelector('[data-testid=page-today]');
+    let de = await dump(pe);
+    const cb = () => de.recipeVersions.find((v) => v.id === de.recipes.find((r) => r.id === 'rc-chicken-bowl').currentVersionId);
+    check("Patrick's chicken bowl is 32 g protein (calories kept, unknowns stay unknown)", cb().protein === 32 && cb().kcal === 715 && cb().fat === null);
+    await tab(pe, 'eat'); await pe.click('[data-testid=eat-seg] >> text=Recipes'); await pe.waitForTimeout(200);
+    await pe.click('[data-testid=open-rc-chicken-bowl]'); await pe.click('[data-testid=detail-log]').catch(async () => { await pe.getByRole('button', { name: /^log/i }).first().click(); });
+    await pe.waitForTimeout(300);
+    if (await pe.locator('[data-testid=sheet]').count()) await pe.click('[data-testid=sheet-close]').catch(() => {});
+    await pe.waitForTimeout(200);
+    de = await dump(pe);
+    const logged = de.meals.filter((m) => m.recipeId === 'rc-chicken-bowl' && m.date === TODAY);
+    await pe.click('[data-testid=open-rc-chicken-bowl]'); await pe.click('[data-testid=detail-edit]'); await pe.waitForTimeout(200);
+    await pe.fill('[aria-label=fat]', '20'); await pe.click('[data-testid=rc-save]'); await pe.waitForTimeout(300);
+    de = await dump(pe);
+    const after = de.meals.filter((m) => m.recipeId === 'rc-chicken-bowl' && m.date === TODAY);
+    check('Saving an edited recipe closes the editor and updates today\'s log of it', logged.length >= 1 && await pe.locator('[data-testid=recipe-editor]').count() === 0 && after.every((m) => m.fat === 20 * m.amount && m.protein === 32 * m.amount), `${logged.length} logged`);
+    await ce.close();
+  }
+
   /* ---------- 8i. Upgrade keeps existing data and adds the plan ---------- */
   {
     const { ctx: cu, page: pu } = await newPage();

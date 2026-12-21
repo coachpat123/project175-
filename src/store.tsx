@@ -243,6 +243,20 @@ export async function bootData(): Promise<AppData> {
     }
     await write(ops); data = await loadAll();
   }
+  // Dec 20: Patrick's chicken bowl is 32 g protein. New version (kcal/carbs/fat kept as they are, unknowns stay unknown);
+  // his chicken bowls logged from Dec 20 on pick it up.
+  if (!data.meta.some((m) => m.key === 'chickenBowl32')) {
+    const ops: Op[] = [{ store: 'meta', put: { key: 'chickenBowl32', value: Date.now() } }];
+    const r = data.recipes.find((x) => x.id === 'rc-chicken-bowl');
+    const v = r && data.recipeVersions.find((x) => x.id === r.currentVersionId);
+    if (isPatrick(data) && r && v && v.protein !== 32) {
+      const nv = { ...v, id: `rv-chicken-bowl-p32`, version: v.version + 1, protein: 32, createdAt: Date.now() };
+      ops.push({ store: 'recipeVersions', put: nv }, { store: 'recipes', put: { ...r, currentVersionId: nv.id } });
+      for (const m of data.meals) if (m.recipeId === r.id && m.date >= '2026-12-20')
+        ops.push({ store: 'meals', put: { ...m, protein: 32 * m.amount, recipeVersionId: nv.id, updatedAt: Date.now() } });
+    }
+    await write(ops); data = await loadAll();
+  }
   return data;
 }
 
