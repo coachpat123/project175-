@@ -698,6 +698,14 @@ try {
     await pe.waitForTimeout(1300); await fav.click(); await pe.waitForTimeout(1500); await fav.click(); await pe.waitForTimeout(400);
     const n2 = (await dump(pe)).meals.length;
     check('A double tap on Log logs once; tapping again later still logs', n1 === n0 + 1 && n2 === n1 + 2, `${n0}→${n1}→${n2}`);
+    // log a meal at an earlier time
+    await pe.locator('[data-testid=log-time-input]').first().fill('08:15'); await pe.waitForTimeout(150);
+    check('Ate-earlier chip shows the chosen time', /8:15/.test(await text(pe, '[data-testid=log-time]')));
+    await pe.waitForTimeout(1300); await fav.click(); await pe.waitForTimeout(300);
+    const newest = (await dump(pe)).meals.sort((a, b) => b.createdAt - a.createdAt)[0];
+    check('Food logged after picking an earlier time gets that time', newest.time === '08:15', newest.time);
+    await pe.click('[data-testid=log-time-now]'); await pe.waitForTimeout(150);
+    check('Now resets the log time', /now/i.test(await text(pe, '[data-testid=log-time]')));
     await ce.close();
   }
 

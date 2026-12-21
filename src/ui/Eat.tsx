@@ -8,6 +8,7 @@ import { RecipeLibrary } from './Recipes';
 import { fmtDate, fmtClock, addDays } from '../lib/dates';
 import { scaleRecipe, MACROS, type Macro } from '../lib/calc';
 import { logRecipe, nowTimeFor } from '../actions';
+import { LogTimeChip } from './LogTime';
 import type { MealEntry, Recipe, RecipeVersion, Food, Ingredient } from '../lib/types';
 
 type MacroForm = Record<Macro, string>;
@@ -207,6 +208,7 @@ function LogView() {
     <>
       <NutritionCard />
       <TodayMealsCard />
+      <LogTimeChip />
       <AddFoodButtons />
       {c.activeDate === c.today && <WhatShouldIEat inline />}
       <p className="sect">Your meals · tap to log one serving</p>

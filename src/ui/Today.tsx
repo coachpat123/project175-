@@ -9,6 +9,7 @@ import { saveCheckin, startSession, activeSession, logRecipe } from '../actions'
 import { todaySummary, workoutSummary } from '../lib/summary';
 import { EntrySheet } from './Eat';
 import { WorkoutPicker, SessionDetail } from './Train';
+import { LogTimeChip } from './LogTime';
 import { AddFoodButtons } from './FoodFlow';
 import { TodayMealsCard } from './Nutrition';
 import { FlexCard } from './Flex';
@@ -385,6 +386,7 @@ export function Today() {
       <WeightCard />
       <Reminders />
       <TodayMealsCard />
+      <LogTimeChip />
       <AddFoodButtons />
       <QuickFavorites />
       <RecentMeals />

@@ -497,3 +497,6 @@ small.ok { color: var(--ac); }
 
 .pill-btn { border: 0; font: inherit; font-size: .6875rem; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; min-height: 30px; padding: 4px 10px; }
 .pill-btn:active { opacity: .75; }
+.logtime { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .875rem; color: var(--tx2); margin: 4px 0 8px; }
+.logtime .chip { position: relative; overflow: hidden; }
+.logtime label.chip input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }

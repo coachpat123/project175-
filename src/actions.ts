@@ -16,7 +16,22 @@ export function saveCheckin(c: Ctx, date: ISODate, patch: Partial<CheckIn>, toas
   return c.commit([{ store: 'checkins', put: { ...cur, ...patch, id: date, updatedAt: Date.now() } }], { toast, undo: !!toast });
 }
 
+/** "Logging for an earlier time": a time chosen for new entries on one date. Lasts an hour after the last use. */
+const LT_KEY = 'p175.logTime';
+export function getLogTime(date: ISODate): string | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LT_KEY) ?? 'null') as { date: string; time: string; at: number } | null;
+    return v && v.date === date && Date.now() - v.at < 3600e3 ? v.time : null;
+  } catch { return null; }
+}
+export function setLogTime(date: ISODate, time: string | null) {
+  try { if (time) localStorage.setItem(LT_KEY, JSON.stringify({ date, time, at: Date.now() })); else localStorage.removeItem(LT_KEY); } catch { /* private mode */ }
+  window.dispatchEvent(new Event('p175:logtime'));
+}
+
 export function nowTimeFor(c: Ctx, date: ISODate, fallback = '12:00'): string {
+  const chosen = getLogTime(date);
+  if (chosen) { setLogTime(date, chosen); return chosen; }
   // Today (or a late-night entry saved to yesterday) keeps the real clock time; other dates use the usual meal time.
   const lateNight = c.lateNight && date === c.lateNight.yesterday;
   return date === c.today || lateNight ? localTime(Date.now(), c.profile.timezone) : fallback;

@@ -271,6 +271,17 @@ export async function bootData(): Promise<AppData> {
     }
     await write(ops); data = await loadAll();
   }
+  // Dec 21: Patrick's real profile (setup was skipped, so it still had placeholders) and one double-tapped
+  // taco on Dec 15 that he confirmed was a duplicate. Targets (kcal/macros) are left as they are.
+  if (!data.meta.some((m) => m.key === 'patProfile1221')) {
+    const ops: Op[] = [{ store: 'meta', put: { key: 'patProfile1221', value: Date.now() } }];
+    const p = data.profile[0];
+    if (isPatrick(data) && p && p.name === 'Athlete') {
+      ops.push({ store: 'profile', put: { ...p, name: 'Patrick', age: 28, heightIn: 72, startWeight: 150, goalWeight: 175, updatedAt: Date.now() } });
+      if (data.meals.some((m) => m.id === 'm-mxpbpmge-w91c5f')) ops.push({ store: 'meals', del: 'm-mxpbpo8s-ae9lnu' });
+    }
+    await write(ops); data = await loadAll();
+  }
   return data;
 }
 
