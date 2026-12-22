@@ -525,15 +525,14 @@ test('push workout the day before a rest day uses the rest day', async () => {
   assert.deepEqual(r.moves.map((m) => m.title), [title]);
 });
 
-test('session goal: one more rep until the top of the range, then add weight', async () => {
+test('session goal: top of the rep range; add weight once every set got there', async () => {
   const { sessionGoal } = await import('../src/lib/calc');
   const base = { repMin: 12, repMax: 20, refWeight: 10, increment: 5, bodyweight: false, flagged: false };
   const p = (w: number, r: number) => ({ weight: w, reps: r });
-  assert.deepEqual(sessionGoal({ ...base, prev: [p(25, 12), p(25, 12), p(25, 12)] }), { weight: 25, reps: 13, why: 'one more rep than last time' });
-  assert.equal(sessionGoal({ ...base, prev: [p(25, 20), p(25, 20), p(25, 20)] })!.weight, 30);
-  assert.equal(sessionGoal({ ...base, prev: [p(25, 20), p(25, 20), p(25, 20)] })!.reps, 12);
-  assert.deepEqual(sessionGoal({ ...base, prev: [] }), { weight: 10, reps: 12, why: 'starting weight' });
+  assert.deepEqual(sessionGoal({ ...base, prev: [p(25, 12), p(25, 12), p(25, 12)] }), { weight: 25, reps: 20, why: 'last time 12 — go for 20' });
+  assert.deepEqual(sessionGoal({ ...base, repMin: 8, repMax: 12, prev: [p(120, 12), p(120, 12), p(120, 12)] }), { weight: 125, reps: 12, why: 'all sets hit 12 — add 5 lb' });
+  assert.deepEqual(sessionGoal({ ...base, prev: [] }), { weight: 10, reps: 20, why: 'starting weight' });
   assert.equal(sessionGoal({ ...base, prev: [p(25, 15), p(30, 10)] })!.weight, 30, 'goal uses the heaviest load');
   assert.equal(sessionGoal({ ...base, flagged: true, prev: [p(25, 12)] })!.reps, 12, 'flagged holds');
-  assert.equal(sessionGoal({ ...base, bodyweight: true, refWeight: null, prev: [p(0, 10), p(0, 9)] })!.reps, 10);
+  assert.equal(sessionGoal({ ...base, bodyweight: true, refWeight: null, prev: [p(0, 10), p(0, 9)] })!.reps, 20);
 });
