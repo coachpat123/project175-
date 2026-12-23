@@ -326,6 +326,20 @@ export async function bootData(): Promise<AppData> {
     }
     await write(ops); data = await loadAll();
   }
+  // Dec 22: chicken bowl gets full estimated macros (he asked); its logs that were missing carbs/fat get them too.
+  if (!data.meta.some((m) => m.key === 'chickenBowlFull1222')) {
+    const now = Date.now();
+    const ops: Op[] = [{ store: 'meta', put: { key: 'chickenBowlFull1222', value: now } }];
+    const r = data.recipes.find((x) => x.id === 'rc-chicken-bowl');
+    const v = r && data.recipeVersions.find((x) => x.id === r.currentVersionId);
+    if (isPatrick(data) && r && v && (v.carbs == null || v.fat == null)) {
+      const nv = { ...v, id: 'rv-chicken-bowl-full', version: v.version + 1, protein: 50, carbs: 67, fat: 19, estimated: true, createdAt: now };
+      ops.push({ store: 'recipeVersions', put: nv }, { store: 'recipes', put: { ...r, currentVersionId: nv.id } });
+      for (const m of data.meals) if (m.recipeId === r.id && (m.carbs == null || m.fat == null))
+        ops.push({ store: 'meals', put: { ...m, protein: 50 * m.amount, carbs: 67 * m.amount, fat: 19 * m.amount, recipeVersionId: nv.id, updatedAt: now } });
+    }
+    await write(ops); data = await loadAll();
+  }
   return data;
 }
 
