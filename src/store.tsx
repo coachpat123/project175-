@@ -306,6 +306,26 @@ export async function bootData(): Promise<AppData> {
     }
     await write(ops); data = await loadAll();
   }
+  // Dec 22: his four starter meals had calories only. Fill protein/carbs/fat from typical values for the listed
+  // ingredients (marked as estimates; calories kept). Today's logs of them pick it up; older days stay as logged.
+  if (!data.meta.some((m) => m.key === 'starterMacros1222')) {
+    const now = Date.now();
+    const today = localDate(now, data.profile[0]?.timezone);
+    const ops: Op[] = [{ store: 'meta', put: { key: 'starterMacros1222', value: now } }];
+    const est: Record<string, [number, number, number]> = {
+      'rc-beef-bowl': [45, 73, 28], 'rc-shake': [39, 89, 28], 'rc-bagel': [11, 72, 1], 'rc-travel-snack': [8, 50, 17],
+    };
+    if (isPatrick(data)) for (const [rid, [protein, carbs, fat]] of Object.entries(est)) {
+      const r = data.recipes.find((x) => x.id === rid);
+      const v = r && data.recipeVersions.find((x) => x.id === r.currentVersionId);
+      if (!r || !v || v.protein != null) continue;
+      const nv = { ...v, id: `${v.id.replace(/-macros$/, '')}-macros`, version: v.version + 1, protein, carbs, fat, estimated: true, createdAt: now };
+      ops.push({ store: 'recipeVersions', put: nv }, { store: 'recipes', put: { ...r, currentVersionId: nv.id } });
+      for (const m of data.meals) if (m.recipeId === rid && m.date >= today)
+        ops.push({ store: 'meals', put: { ...m, protein: protein * m.amount, carbs: carbs * m.amount, fat: fat * m.amount, recipeVersionId: nv.id, updatedAt: now } });
+    }
+    await write(ops); data = await loadAll();
+  }
   return data;
 }
 
