@@ -181,7 +181,8 @@ try {
   await page.waitForTimeout(600);
   await page.reload(); await page.waitForSelector('[data-testid=page-train]');
   await page.waitForSelector('[data-testid=active-session]');
-  check('Resumes after refresh with set 1 logged', /135\s*×\s*8/.test(await row(0).innerText()));
+  check('Resumes after refresh with set 1 logged', /135\b.*×\s*8/.test(await row(0).innerText()));
+  check('Barbell sets show the plates per side (135 → 45/side)', /45\/side/.test(await row(0).innerText()) && (await page.locator('[data-testid=per-side]').count()) >= 1);
   const restAfter = await text(page, '[data-testid=rest-left]').catch(() => 'none');
   check('Rest timer survives refresh (timestamp-based)', restAfter !== 'none' && restAfter <= restBefore, `${restBefore} → ${restAfter}`);
   check('Unsaved draft survives refresh', (await row(1).locator('[data-testid=in-r]').inputValue()) === '8');
@@ -237,6 +238,7 @@ try {
   // log a curl set then finish session
   const hrow = page.locator('[data-testid=ex-ex-hammer] [data-testid=row-s0both]');
   await hrow.locator('[data-testid=in-w]').fill('20'); await hrow.locator('[data-testid=in-r]').fill('10'); await hrow.locator('[data-testid=check]').click();
+  await page.waitForTimeout(300);
   await page.click('[data-testid=finish]');
   await page.waitForTimeout(300);
   await tab(page, 'today');

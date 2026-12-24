@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useApp, uid, type Op } from '../store';
 import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, cx, Toggle, Scale, TextInput } from './kit';
 import { addDays, fmtDate, weekStart, dayName, weekday, diffDays } from '../lib/dates';
-import { planFor, previousSets, progression, programOn, fmtW, sessionGoal } from '../lib/calc';
+import { planFor, previousSets, progression, programOn, fmtW, sessionGoal, perSide, perSideText } from '../lib/calc';
 import { WorkoutExport } from './Today';
 import { workoutMinutes } from '../lib/summary';
 import { activeSession, startSession, saveSession, newSet, programChange, templateEffectiveDefault, buildSession, upgradeSession } from '../actions';
@@ -109,7 +109,7 @@ function SetRow({ s, se, ex, index, side, warm, logged, sugg }: RowProps) {
       <div className={cx('setrow', 'logged', warm && 'warm')} data-testid={`row-${warm ? 'w' : 's'}${index}${side}`}>
         <span className="setno">{warm ? 'W' : index + 1}{side !== 'both' ? side : ''}</span>
         <button type="button" className="setvals" onClick={() => { setW(str(logged.weight)); setR(str(logged.reps)); setRir(str(logged.rir)); setEditing(true); }} aria-label={`Edit ${label}`} data-testid="edit-set">
-          <b>{fmt(logged.weight, 2)}</b> × <b>{logged.reps}</b>{logged.rir != null && <small> @{logged.rir} RIR</small>}
+          <b>{fmt(logged.weight, 2)}</b>{(() => { const ps = perSide(ex.loadType, logged.weight); return ps && <small> ({+ps.side.toFixed(2)}/side)</small>; })()} × <b>{logged.reps}</b>{logged.rir != null && <small> @{logged.rir} RIR</small>}
         </button>
         <button type="button" className="check on" onClick={undo} aria-label={`Undo ${label}`} data-testid="uncheck"><Icon name="check" size={26} /></button>
       </div>
@@ -118,8 +118,11 @@ function SetRow({ s, se, ex, index, side, warm, logged, sugg }: RowProps) {
   return (
     <div className={cx('setrow', warm && 'warm', editing && 'editing')} data-testid={`row-${warm ? 'w' : 's'}${index}${side}`}>
       <span className="setno">{warm ? 'W' : index + 1}{side !== 'both' ? side : ''}</span>
-      <input className="inp setin" inputMode="decimal" aria-label={`${label} weight`} value={w} data-testid="in-w" onFocus={(e: { target: HTMLInputElement }) => e.target.select()}
-        onChange={(e: { target: HTMLInputElement }) => { setW(e.target.value); persistDraft(e.target.value, r, rir); }} />
+      <span className="wcell">
+        <input className="inp setin" inputMode="decimal" aria-label={`${label} weight`} value={w} data-testid="in-w" onFocus={(e: { target: HTMLInputElement }) => e.target.select()}
+          onChange={(e: { target: HTMLInputElement }) => { setW(e.target.value); persistDraft(e.target.value, r, rir); }} />
+        {(() => { const ps = perSide(ex.loadType, wn); return ps && <small className="perside" data-testid="per-side">{+ps.side.toFixed(2)}/side</small>; })()}
+      </span>
       <span className="x">×</span>
       <input className="inp setin" inputMode="numeric" aria-label={`${label} reps`} value={r} data-testid="in-r" onFocus={(e: { target: HTMLInputElement }) => e.target.select()}
         onChange={(e: { target: HTMLInputElement }) => { setR(e.target.value); persistDraft(w, e.target.value, rir); }} />
@@ -178,6 +181,7 @@ function ExerciseBlock({ s, se, idx, open, setOpen, onDone }: { s: Session; se: 
     bodyweight: ex.loadType === 'bodyweight', flagged,
     approved: ex.approvedNext && ex.approvedNext.approvedAt < s.startedAt && !prev.some((p) => !p.warmup && p.weight >= ex.approvedNext!.weight) ? ex.approvedNext : null });
   const goalText = goal ? `${goal.weight != null ? `${fmt(goal.weight, 2)} × ` : ''}${goal.reps}${goal.weight == null ? ' reps' : ''}` : null;
+  const goalPlates = goal?.weight != null ? perSide(ex.loadType, goal.weight) : null;
   return (
     <section className={cx('exblock', open && 'open', se.skipped && 'skipped', (complete || se.done) && 'complete')} data-testid={`ex-${ex.id}`}>
       <div className="exhead-row">
@@ -191,7 +195,7 @@ function ExerciseBlock({ s, se, idx, open, setOpen, onDone }: { s: Session; se: 
       {open && !se.skipped && (
         <div className="exbody">
           <p className="prev" data-testid="prev-sets"><span className="k">Previous</span> {prevText}</p>
-          {goal && goalText && <p className="prev goal" data-testid="goal-sets"><span className="k">Goal</span> <b>{goalText}</b> each set <small className="muted">· {goal.why}{!prev.length && se.refNote ? ` (${se.refNote})` : ''}</small></p>}
+          {goal && goalText && <p className="prev goal" data-testid="goal-sets"><span className="k">Goal</span> <b>{goalText}</b> each set{goalPlates && <> <span className="muted">({perSideText(goalPlates)})</span></>} <small className="muted">· {goal.why}{!prev.length && se.refNote ? ` (${se.refNote})` : ''}</small></p>}
           <p className="muted small">{LOAD_LABEL[ex.loadType]}{ex.unilateral ? ' · log each side' : ''}{[ex.machineName, ex.grip, ex.seat].filter(Boolean).length ? ` · ${[ex.machineName, ex.grip, ex.seat && `seat ${ex.seat}`].filter(Boolean).join(' · ')}` : ''}</p>
           {equipChanged && <p className="warn small">Equipment changed since last time (was: {equipChanged}). Compare loads with care.</p>}
           {ex.approvedNext && <p className="accent small">Approved target: {fmtW(ex.approvedNext.weight)}{ex.approvedNext.reps ? ` × ${ex.approvedNext.reps}` : ''}</p>}

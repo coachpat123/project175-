@@ -135,6 +135,19 @@ export function progression(i: ProgressionInput): ProgressionResult {
 
 export const fmtW = (w: number) => `${+w.toFixed(2)} lb`;
 
+/** Plates for one side of the bar: barbell weights include a 45 lb bar; plate-loaded machines are split evenly.
+ *  Null when there's nothing to load (empty bar, light loads, other load types). */
+export function perSide(loadType: string, w: number | null | undefined): { side: number; plates: number[] } | null {
+  if (w == null || !isFinite(w)) return null;
+  const side = loadType === 'barbell' ? (w - 45) / 2 : loadType === 'plates' ? w / 2 : 0;
+  if (side < 2.5) return null;
+  const plates: number[] = [];
+  let left = side;
+  for (const p of [45, 35, 25, 10, 5, 2.5]) while (left >= p - 1e-9) { plates.push(p); left -= p; }
+  return { side, plates };
+}
+export const perSideText = (ps: { side: number; plates: number[] }) => `${+ps.side.toFixed(2)}/side: ${ps.plates.join('+')}`;
+
 /** Today's target for an exercise: the top of the rep range, every set. Once every set reached it last time,
  *  the weight goes up by one increment (still aiming for the top). No history → the plan's starting weight. */
 export function sessionGoal(i: { prev: { weight: number; reps: number; warmup?: boolean }[]; repMin: number; repMax: number; refWeight: number | null;

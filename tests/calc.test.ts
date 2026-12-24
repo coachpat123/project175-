@@ -536,3 +536,12 @@ test('session goal: top of the rep range; add weight once every set got there', 
   assert.equal(sessionGoal({ ...base, flagged: true, prev: [p(25, 12)] })!.reps, 12, 'flagged holds');
   assert.equal(sessionGoal({ ...base, bodyweight: true, refWeight: null, prev: [p(0, 10), p(0, 9)] })!.reps, 20);
 });
+
+test('plates per side', async () => {
+  const { perSide } = await import('../src/lib/calc');
+  assert.deepEqual(perSide('barbell', 170), { side: 62.5, plates: [45, 10, 5, 2.5] });
+  assert.deepEqual(perSide('barbell', 135), { side: 45, plates: [45] });
+  assert.equal(perSide('barbell', 45), null);
+  assert.deepEqual(perSide('plates', 120), { side: 60, plates: [45, 10, 5] });
+  assert.equal(perSide('dumbbell', 50), null);
+});

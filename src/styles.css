@@ -500,3 +500,7 @@ small.ok { color: var(--ac); }
 .logtime { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .875rem; color: var(--tx2); margin: 4px 0 8px; }
 .logtime .chip { position: relative; overflow: hidden; }
 .logtime label.chip input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
+.wcell { position: relative; display: block; min-width: 0; }
+.wcell .setin { width: 100%; }
+.wcell .perside { position: absolute; left: 0; right: 0; bottom: 3px; text-align: center; font-size: .625rem; line-height: 1; color: var(--tx2); pointer-events: none; }
+.wcell:has(.perside) .setin { padding-bottom: 14px; padding-top: 4px; }
