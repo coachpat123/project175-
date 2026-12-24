@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useApp, uid, type Op } from '../store';
 import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, cx, Toggle, Scale, TextInput } from './kit';
 import { addDays, fmtDate, weekStart, dayName, weekday, diffDays } from '../lib/dates';
-import { planFor, previousSets, progression, programOn, fmtW, sessionGoal, perSide, perSideText } from '../lib/calc';
+import { planFor, previousSets, progression, programOn, fmtW, sessionGoal, perSide, perSideText, approvalValid } from '../lib/calc';
 import { WorkoutExport } from './Today';
 import { workoutMinutes } from '../lib/summary';
 import { activeSession, startSession, saveSession, newSet, programChange, templateEffectiveDefault, buildSession, upgradeSession } from '../actions';
@@ -177,9 +177,10 @@ function ExerciseBlock({ s, se, idx, open, setOpen, onDone }: { s: Session; se: 
     const curEq = [ex.machineName, ex.grip, ex.seat].filter(Boolean).join(' · ');
     return pse && pse.equipment !== curEq ? pse.equipment || 'none noted' : null;
   })();
+  const approvedOk = approvalValid(ex.approvedNext, prev, ex.increment || 5, s.startedAt);
   const goal = sessionGoal({ prev, repMin: se.repMin, repMax: se.repMax, refWeight: se.refWeight ?? null, increment: ex.increment || 5,
     bodyweight: ex.loadType === 'bodyweight', flagged,
-    approved: ex.approvedNext && ex.approvedNext.approvedAt < s.startedAt && !prev.some((p) => !p.warmup && p.weight >= ex.approvedNext!.weight) ? ex.approvedNext : null });
+    approved: approvedOk ? ex.approvedNext : null });
   const goalText = goal ? `${goal.weight != null ? `${fmt(goal.weight, 2)} × ` : ''}${goal.reps}${goal.weight == null ? ' reps' : ''}` : null;
   const goalPlates = goal?.weight != null ? perSide(ex.loadType, goal.weight) : null;
   return (
@@ -198,7 +199,7 @@ function ExerciseBlock({ s, se, idx, open, setOpen, onDone }: { s: Session; se: 
           {goal && goalText && <p className="prev goal" data-testid="goal-sets"><span className="k">Goal</span> <b>{goalText}</b> each set{goalPlates && <> <span className="muted">({perSideText(goalPlates)})</span></>} <small className="muted">· {goal.why}{!prev.length && se.refNote ? ` (${se.refNote})` : ''}</small></p>}
           <p className="muted small">{LOAD_LABEL[ex.loadType]}{ex.unilateral ? ' · log each side' : ''}{[ex.machineName, ex.grip, ex.seat].filter(Boolean).length ? ` · ${[ex.machineName, ex.grip, ex.seat && `seat ${ex.seat}`].filter(Boolean).join(' · ')}` : ''}</p>
           {equipChanged && <p className="warn small">Equipment changed since last time (was: {equipChanged}). Compare loads with care.</p>}
-          {ex.approvedNext && <p className="accent small">Approved target: {fmtW(ex.approvedNext.weight)}{ex.approvedNext.reps ? ` × ${ex.approvedNext.reps}` : ''}</p>}
+          {ex.approvedNext && (approvedOk || ex.approvedNext.approvedAt >= s.startedAt) && <p className="accent small">Approved target: {fmtW(ex.approvedNext.weight)}{ex.approvedNext.reps ? ` × ${ex.approvedNext.reps}` : ''}</p>}
           {flagged && <p className="warn small" data-testid="flag-note">Symptom flagged recently — progression paused for this movement. Stop if it provokes symptoms; get assessed if they recur.</p>}
           <div className="sethdr"><span>Set</span><span>lb</span><span /><span>Reps</span>{<span>RIR</span>}<span /></div>
           {rows.map((rw) => {

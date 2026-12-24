@@ -545,3 +545,13 @@ test('plates per side', async () => {
   assert.deepEqual(perSide('plates', 120), { side: 60, plates: [45, 10, 5] });
   assert.equal(perSide('dumbbell', 50), null);
 });
+
+test('stale approved weights are ignored', async () => {
+  const { approvalValid } = await import('../src/lib/calc');
+  const at = 1000, start = 5000;
+  const set = (w: number, r: number, t = 500) => ({ weight: w, reps: r, completedAt: t });
+  assert.equal(approvalValid({ weight: 37.5, reps: null, approvedAt: at }, [set(35, 15), set(35, 15)], 2.5, start), true);
+  assert.equal(approvalValid({ weight: 122.5, reps: null, approvedAt: at }, [set(35, 15), set(35, 15)], 2.5, start), false, 'not one step up');
+  assert.equal(approvalValid({ weight: 37.5, reps: null, approvedAt: at }, [set(35, 15, 2000)], 2.5, start), false, 'a later session replaced it');
+  assert.equal(approvalValid({ weight: 37.5, reps: null, approvedAt: 6000 }, [set(35, 15)], 2.5, start), false, 'approved during this session');
+});

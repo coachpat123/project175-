@@ -148,11 +148,23 @@ export function perSide(loadType: string, w: number | null | undefined): { side:
 }
 export const perSideText = (ps: { side: number; plates: number[] }) => `${+ps.side.toFixed(2)}/side: ${ps.plates.join('+')}`;
 
+/** An approved "next time" weight only counts if it is exactly one step up from the heaviest working set of the
+ *  last session it followed. Anything else (a typo, or a later session at a different weight) is stale. */
+export function approvalValid(approved: { weight: number; reps: number | null; approvedAt: number } | null | undefined,
+  prev: { weight: number; reps: number; warmup?: boolean; completedAt?: number }[], increment: number, sessionStart: number): boolean {
+  if (!approved || approved.approvedAt >= sessionStart) return false;
+  const work = prev.filter((p) => !p.warmup && p.reps > 0);
+  if (!work.length) return false;
+  const top = Math.max(...work.map((p) => p.weight));
+  if (work.some((p) => p.completedAt != null && p.completedAt > approved.approvedAt)) return false;
+  return Math.abs(approved.weight - (top + increment)) < 1e-6 || (approved.reps != null && approved.weight === top);
+}
+
 /** Today's target for an exercise: the top of the rep range, every set. Once every set reached it last time,
  *  the weight goes up by one increment (still aiming for the top). No history → the plan's starting weight. */
 export function sessionGoal(i: { prev: { weight: number; reps: number; warmup?: boolean }[]; repMin: number; repMax: number; refWeight: number | null;
   increment: number; bodyweight: boolean; flagged: boolean; approved?: { weight: number; reps: number | null } | null }): { weight: number | null; reps: number; why: string } | null {
-  if (i.approved) return { weight: i.approved.weight, reps: i.approved.reps ?? i.repMin, why: 'approved after last session' };
+  if (i.approved) return { weight: i.approved.weight, reps: i.approved.reps ?? i.repMax, why: 'approved after last session' };
   const work = i.prev.filter((p) => !p.warmup && p.reps > 0);
   if (!work.length) return i.refWeight != null ? { weight: i.refWeight, reps: i.repMax, why: 'starting weight' } : i.bodyweight ? { weight: null, reps: i.repMax, why: 'first time' } : null;
   const top = Math.max(...work.map((p) => p.weight));
