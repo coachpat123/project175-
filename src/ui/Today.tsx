@@ -8,7 +8,7 @@ import type { CheckIn } from '../lib/types';
 import { saveCheckin, startSession, activeSession, logRecipe } from '../actions';
 import { todaySummary, workoutSummary } from '../lib/summary';
 import { EntrySheet } from './Eat';
-import { WorkoutPicker, SessionDetail } from './Train';
+import { WorkoutPicker, SessionDetail, WorkoutPreview } from './Train';
 import { LogTimeChip } from './LogTime';
 import { AddFoodButtons } from './FoodFlow';
 import { TodayMealsCard } from './Nutrition';
@@ -131,8 +131,11 @@ function WorkoutCard() {
     <Card testid="workout-card" className="peak"><Summit plan={plan} />
       <div className="workout-row">
         <div>
-          <span className="k">{plan.type === 'lift' ? `${dayLabel(date)} · ${plan.items.length} exercises` : plan.type === 'run' ? 'Recovery' : 'Rest day'}{moved ? ' · moved' : ''}</span>
-          <h3>{plan.title}</h3>
+          <button type="button" className="peek" data-testid="workout-peek" disabled={!plan.items.length} aria-label={`See ${plan.title} exercises`}
+            onClick={() => c.openModal({ title: plan.title, body: () => <WorkoutPreview date={date} /> })}>
+            <span className="k">{plan.type === 'lift' ? `${dayLabel(date)} · ${plan.items.length} exercises` : plan.type === 'run' ? 'Recovery' : 'Rest day'}{moved ? ' · moved' : ''}</span>
+            <h3>{plan.title}{plan.items.length > 0 && <Icon name="right" size={20} />}</h3>
+          </button>
           {done.map((s) => <button type="button" key={s.id} className="pill ok pill-btn" data-testid="done-pill" aria-label={`View ${s.title} workout`} onClick={() => c.openModal({ title: s.title, body: () => <SessionDetail id={s.id} /> })}>{s.status === 'finished' ? '✓ Done' : 'Skipped'} · {s.title} <Icon name="right" size={14} /></button>)}
         </div>
         {act ? <Btn kind="primary" onClick={() => c.setTab('train')} testid="resume-workout"><Icon name="play" /> Resume</Btn>

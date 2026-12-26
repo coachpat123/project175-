@@ -719,6 +719,40 @@ function ProgramEditor() {
 }
 
 /* ---------------- Pick a different workout for a day ---------------- */
+/** Read-only look at a day's planned workout: each exercise with today's goal. Starting is a separate tap. */
+export function WorkoutPreview({ date }: { date: string }) {
+  const c = useApp();
+  const { plan } = planFor(c.data.programs, c.data.overrides, date);
+  const canStart = !activeSession(c) && plan.type !== 'rest' && !c.data.sessions.some((s) => s.date === date && s.status !== 'active');
+  if (!plan.items.length) return <Empty>{plan.type === 'rest' ? 'Rest day — nothing planned.' : 'No exercises planned for this day.'}</Empty>;
+  return (
+    <div data-testid="workout-preview">
+      <ol className="list preview-list">
+        {plan.items.map((it, n) => {
+          const ex = c.data.exercises.find((e) => e.id === it.exerciseId);
+          const prev = previousSets(c.data.sessions, c.data.sets, it.exerciseId, null, addDays(date, -1));
+          const ok = approvalValid(ex?.approvedNext, prev, ex?.increment || 5, Date.now());
+          const goal = ex ? sessionGoal({ prev, repMin: it.repMin, repMax: it.repMax, refWeight: it.refWeight ?? null, increment: ex.increment || 5,
+            bodyweight: ex.loadType === 'bodyweight', flagged: false, approved: ok ? ex.approvedNext : null }) : null;
+          const plates = goal?.weight != null && ex ? perSide(ex.loadType, goal.weight) : null;
+          const last = prev.filter((p) => !p.warmup).map((p) => `${fmt(p.weight, 2)}×${p.reps}`).join(', ');
+          return (
+            <li key={`${it.exerciseId}-${n}`} data-testid="preview-ex">
+              <div className="preview-row">
+                <b>{ex?.name ?? 'Missing exercise'}</b>
+                <span className="muted">{it.sets}×{it.repMin}–{it.repMax}</span>
+              </div>
+              {goal && <small>Goal <b>{goal.weight != null ? `${fmt(goal.weight, 2)} × ` : ''}{goal.reps}{goal.weight == null ? ' reps' : ''}</b>{plates ? ` (${perSideText(plates)})` : ''}</small>}
+              {last && <small className="muted">Last: {last}</small>}
+            </li>
+          );
+        })}
+      </ol>
+      {canStart && date === c.today && <Btn kind="primary" onClick={() => { c.closeModal(); startSession(c, date); }} testid="preview-start"><Icon name="play" /> Start workout</Btn>}
+    </div>
+  );
+}
+
 export function WorkoutPicker({ date }: { date: string }) {
   const c = useApp();
   const prog = programOn(c.data.programs, date) ?? c.data.programs[0];

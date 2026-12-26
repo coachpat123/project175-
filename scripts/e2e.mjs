@@ -706,6 +706,16 @@ try {
     await pe.waitForTimeout(1300); await fav.click(); await pe.waitForTimeout(1500); await fav.click(); await pe.waitForTimeout(400);
     const n2 = (await dump(pe)).meals.length;
     check('A double tap on Log logs once; tapping again later still logs', n1 === n0 + 1 && n2 === n1 + 2, `${n0}→${n1}→${n2}`);
+    // tap the workout card title to look without starting
+    await tab(pe, 'today');
+    let moved = 0;
+    for (; moved < 7 && await pe.locator('[data-testid=workout-peek]').isDisabled(); moved++) { await pe.click('[aria-label="Next day"]'); await pe.waitForTimeout(80); }
+    await pe.click('[data-testid=workout-peek]'); await pe.waitForSelector('[data-testid=workout-preview]');
+    const pv = await pe.locator('[data-testid=preview-ex]').count();
+    const sesBefore = (await dump(pe)).sessions.filter((x) => x.status === 'active').length;
+    check('Tapping the workout title previews the exercises without starting', pv >= 3 && sesBefore === 0 && /Goal/.test(await text(pe, '[data-testid=workout-preview]')), `${pv} exercises`);
+    await pe.click('[data-testid=sheet-close]'); await pe.waitForTimeout(150);
+    for (let i = 0; i < moved; i++) { await pe.click('[aria-label="Previous day"]'); await pe.waitForTimeout(80); }
     // log a meal at an earlier time
     await pe.locator('[data-testid=log-time-input]').first().fill('08:15'); await pe.waitForTimeout(150);
     check('Ate-earlier chip shows the chosen time', /8:15/.test(await text(pe, '[data-testid=log-time]')));
@@ -1010,7 +1020,9 @@ try {
     const after = Array.from({ length: 9 }, (_, i) => titleAt(dw, addDays(target, i)));
     const restAt = before.findIndex((t, i) => i > 0 && t === 'REST');
     check('Push to tomorrow: today rest, tomorrow gets today\'s workout', after[0] === 'REST' && after[1] === before[0], `${before.join('|')} → ${after.join('|')}`);
-    check('Following workouts slide one day up to the rest day, which stays a rest day; later days unchanged', after.slice(1, restAt).every((t, i) => t === before[i]) && after.slice(restAt).every((t, i) => t === before[restAt + i]));
+    check('Following workouts slide one day up to the rest day, which stays a rest day; later days unchanged', restAt === 1
+      ? after[1] === before[0] && after.slice(2).every((t, i) => t === before[2 + i]) // pushed right before a rest day: it takes the rest day
+      : after.slice(1, restAt).every((t, i) => t === before[i]) && after.slice(restAt).every((t, i) => t === before[restAt + i]));
     check('Workout card shows a rest day after pushing', /Rest|rest/.test(await text(pw, '[data-testid=workout-card]')));
     await pw.click('[data-testid=toast-undo]').catch(() => {}); await pw.waitForTimeout(250);
     dw = await dump(pw);
