@@ -340,6 +340,33 @@ export async function bootData(): Promise<AppData> {
     }
     await write(ops); data = await loadAll();
   }
+  // Dec 29: rope pressdowns move to chest day in place of Bayesian curls (preacher stays); Bayesian curls (3×10–15)
+  // go to back day after the rows and pulldowns. From today on; titles follow the new split.
+  if (!data.meta.some((m) => m.key === 'armSwap1229')) {
+    const now = Date.now();
+    const today = localDate(now, data.profile[0]?.timezone);
+    const ops: Op[] = [{ store: 'meta', put: { key: 'armSwap1229', value: now } }];
+    const cur = programOn(data.programs, today);
+    const mon = cur?.days['1'], tue = cur?.days['2'];
+    const bay = mon?.items.find((i) => i.exerciseId === 'ex-bayesian');
+    const rope = tue?.items.find((i) => i.exerciseId === 'ex-rope-pd');
+    if (isPatrick(data) && cur && mon && tue && bay && rope) {
+      const monItems = mon.items.map((i) => (i === bay ? { ...rope, sets: 3, repMin: 10, repMax: 15 } : i));
+      const tueRest = tue.items.filter((i) => i !== rope);
+      const lastPull = Math.max(...tueRest.map((i, n) => (/pulldown|row/.test(i.exerciseId) ? n : -1)));
+      const tueItems = [...tueRest.slice(0, lastPull + 1), { ...bay, sets: 3, repMin: 10, repMax: 15 }, ...tueRest.slice(lastPull + 1)];
+      const days = { ...cur.days, '1': { ...mon, title: 'Chest, arms & abs', items: monItems }, '2': { ...tue, title: 'Back & arms', items: tueItems } };
+      ops.push({ store: 'programs', put: { ...cur, id: `prog-armswap-${now.toString(36)}`, effectiveFrom: today, days, note: 'Rope pressdowns → chest day; Bayesian curls → back day', createdAt: now } });
+      await write(ops); data = await loadAll(); ops.length = 0;
+      // a back-day workout already open today picks up the change if nothing was logged on the rope yet
+      for (const s of data.sessions) if (s.status === 'active' && s.date === today && s.title === tue.title) {
+        const ropeSe = s.exercises.find((x) => x.exerciseId === 'ex-rope-pd');
+        if (ropeSe && data.sets.some((x) => x.sessionExerciseId === ropeSe.id)) continue;
+        ops.push({ store: 'sessions', put: { ...upgradeSession(data, { ...s, exercises: s.exercises.filter((x) => x !== ropeSe) }, days['2']), title: days['2'].title } });
+      }
+    }
+    await write(ops); data = await loadAll();
+  }
   return data;
 }
 

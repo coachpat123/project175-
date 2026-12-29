@@ -676,7 +676,7 @@ try {
   {
     const { ctx: ce, page: pe } = await newPage();
     await openApp(pe);
-    await pe.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => { const tx = r.result.transaction(['profile', 'meta'], 'readwrite'); tx.objectStore('meta').delete('chickenBowl32'); tx.objectStore('meta').delete('mondayAbs1221'); tx.objectStore('meta').delete('starterMacros1222'); tx.objectStore('meta').delete('chickenBowlFull1222'); const st = tx.objectStore('profile'); const q = st.getAll(); q.onsuccess = () => st.put({ ...q.result[0], name: 'Patrick' }); tx.oncomplete = () => { r.result.close(); res(); }; }; }));
+    await pe.evaluate(() => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => { const tx = r.result.transaction(['profile', 'meta'], 'readwrite'); tx.objectStore('meta').delete('chickenBowl32'); tx.objectStore('meta').delete('mondayAbs1221'); tx.objectStore('meta').delete('starterMacros1222'); tx.objectStore('meta').delete('chickenBowlFull1222'); tx.objectStore('meta').delete('armSwap1229'); const st = tx.objectStore('profile'); const q = st.getAll(); q.onsuccess = () => st.put({ ...q.result[0], name: 'Patrick' }); tx.oncomplete = () => { r.result.close(); res(); }; }; }));
     await pe.reload(); await pe.waitForSelector('[data-testid=page-today]');
     let de = await dump(pe);
     const cb = () => de.recipeVersions.find((v) => v.id === de.recipes.find((r) => r.id === 'rc-chicken-bowl').currentVersionId);
@@ -686,6 +686,9 @@ try {
     { const cur = (id) => de.recipeVersions.find((v) => v.id === de.recipes.find((r) => r.id === id).currentVersionId);
       check('Starter meals get estimated protein/carbs/fat, calories kept', cur('rc-beef-bowl').protein === 45 && cur('rc-beef-bowl').kcal === 730 && cur('rc-beef-bowl').estimated === true
         && ['rc-shake', 'rc-bagel', 'rc-travel-snack'].every((id) => cur(id).protein != null && cur(id).fat != null)); }
+    { const pr = de.programs.sort((a, b) => b.createdAt - a.createdAt)[0]; const m = pr.days['1'].items.map((i) => i.exerciseId), t = pr.days['2'].items.map((i) => i.exerciseId);
+      check('Arm swap: rope pressdowns on chest day where Bayesian was, preacher kept; Bayesian on back day after rows/pulldowns',
+        !m.includes('ex-bayesian') && m.includes('ex-rope-pd') && m.includes('ex-preacher') && !t.includes('ex-rope-pd') && t.indexOf('ex-bayesian') === t.indexOf('ex-cable-row') + 1, `${m.join(',')} | ${t.join(',')}`); }
     check("Patrick's chicken bowl has full estimated macros (calories kept)", cb().protein === 50 && cb().carbs === 67 && cb().fat === 19 && cb().kcal === 715 && cb().estimated === true);
     await tab(pe, 'eat'); await pe.click('[data-testid=eat-seg] >> text=Recipes'); await pe.waitForTimeout(200);
     await pe.click('[data-testid=open-rc-chicken-bowl]'); await pe.click('[data-testid=detail-log]').catch(async () => { await pe.getByRole('button', { name: /^log/i }).first().click(); });
