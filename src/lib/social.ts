@@ -11,10 +11,11 @@ export interface PR { name: string; weight: number | null; reps: number; date: s
 export interface PublicWorkout { id: string; date: string; title: string; minutes: number | null; exercises: { name: string; sets: number[] }[]; sets: number; reps: number }
 export interface BoardRow { username: string; display_name: string | null; avatar_url: string | null; week_workouts: number; streak: number; last_workout: string | null }
 
-export const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
+export const USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
 export const profileUrl = (u: string) => `${location.origin}/?u=${encodeURIComponent(u)}`;
 export const boardUrl = () => `${location.origin}/?board`;
 
+export const sameUser = (a: string, b?: string | null) => !!b && a.toLowerCase() === b.toLowerCase();
 const PKEY = 'p175.public';
 export const publicOn = () => { try { return localStorage.getItem(PKEY) === '1'; } catch { return false; } };
 const setPublicOn = (on: boolean) => { try { if (on) localStorage.setItem(PKEY, '1'); else localStorage.removeItem(PKEY); } catch { /* */ } };
@@ -37,7 +38,7 @@ export async function fetchBoard(): Promise<BoardRow[]> {
   return json<BoardRow[]>(await api('/rest/v1/leaderboard?select=*&order=week_workouts.desc,streak.desc,username.asc&limit=500'));
 }
 export async function fetchProfile(username: string): Promise<{ profile: PublicProfile; workouts: PublicWorkout[] } | null> {
-  const ps = await json<PublicProfile[]>(await api(`/rest/v1/public_profiles?select=user_id,username,display_name,avatar_url,prs,streak,streak_as_of,enabled&username=eq.${encodeURIComponent(username.toLowerCase())}&enabled=is.true&limit=1`));
+  const ps = await json<PublicProfile[]>(await api(`/rest/v1/public_profiles?select=user_id,username,display_name,avatar_url,prs,streak,streak_as_of,enabled&handle=eq.${encodeURIComponent(username.toLowerCase())}&enabled=is.true&limit=1`));
   if (!ps.length) return null;
   const workouts = await json<PublicWorkout[]>(await api(`/rest/v1/public_workouts?select=id,date,title,minutes,exercises,sets,reps&user_id=eq.${ps[0].user_id}&order=date.desc&limit=60`));
   return { profile: ps[0], workouts };
@@ -53,12 +54,12 @@ export async function fetchMine(): Promise<PublicProfile | null> {
 }
 export async function usernameFree(u: string): Promise<boolean> {
   const s = await validToken();
-  const rows = await json<{ user_id: string }[]>(await api(`/rest/v1/public_profiles?select=user_id&username=eq.${encodeURIComponent(u)}`, {}, true));
+  const rows = await json<{ user_id: string }[]>(await api(`/rest/v1/public_profiles?select=user_id&handle=eq.${encodeURIComponent(u.toLowerCase())}`, {}, true));
   return !rows.length || rows[0].user_id === s.user.id;
 }
 export async function saveMine(p: { username: string; display_name: string | null; avatar_url: string | null; enabled: boolean }, d: AppData, today: ISODate): Promise<void> {
   const s = await validToken();
-  if (!USERNAME_RE.test(p.username)) throw new Error('Username: 3–20 lowercase letters, numbers or _');
+  if (!USERNAME_RE.test(p.username)) throw new Error('Username: 3–20 letters, numbers or _');
   const r = await api('/rest/v1/public_profiles?on_conflict=user_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ user_id: s.user.id, ...p, ...stats(d, today), updated_at: new Date().toISOString() }),

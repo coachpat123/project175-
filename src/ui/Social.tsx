@@ -41,7 +41,7 @@ export function Leaderboard({ onOpen, me }: { onOpen: (username: string) => void
       <ol className="list board">
         {rows.map((r, i) => (
           <li key={r.username}>
-            <button type="button" className={cx('rowbtn', r.username === me && 'me')} onClick={() => onOpen(r.username)} data-testid={`board-${r.username}`}>
+            <button type="button" className={cx('rowbtn', !!me && r.username.toLowerCase() === me.toLowerCase() && 'me')} onClick={() => onOpen(r.username)} data-testid={`board-${r.username}`}>
               <span className="rank">{i + 1}</span>
               <Avatar url={r.avatar_url} name={r.display_name || r.username} size={38} />
               <span className="who"><b>{r.display_name || r.username}</b><small>@{r.username}</small></span>
@@ -124,8 +124,9 @@ export function PublicProfileSection() {
   const on = !!mine?.enabled;
   const save = async (enabled: boolean) => {
     setErr(null);
-    const username = u.trim().toLowerCase();
-    if (!USERNAME_RE.test(username)) { setErr('Username: 3–20 lowercase letters, numbers or _'); return; }
+    const username = u.trim();
+    if (!username) { setErr('Pick a username first — it goes in your link.'); return; }
+    if (!USERNAME_RE.test(username)) { setErr('Username: 3–20 letters, numbers or _ (no spaces).'); return; }
     setBusy(true);
     try {
       if (!(await usernameFree(username))) throw new Error('That username is taken.');
@@ -152,8 +153,8 @@ export function PublicProfileSection() {
         <Avatar url={avatar} name={name || u || '?'} size={56} />
         <label className="btn small">Photo<input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e: { target: HTMLInputElement }) => pick(e.target.files?.[0])} data-testid="avatar-input" /></label>
       </div>
-      <Field label="Username" hint="3–20 letters, numbers or _ · your link: cryptofit.fun/?u=name">
-        <input className="inp" value={u} autoCapitalize="none" autoCorrect="off" maxLength={20} placeholder="coachpat" data-testid="pub-username" onChange={(e: { target: HTMLInputElement }) => setU(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} />
+      <Field label="Username" hint={`3–20 letters, numbers or _ · your link: cryptofit.fun/?u=${u || 'name'}`}>
+        <input className="inp" value={u} autoCapitalize="none" autoCorrect="off" maxLength={20} placeholder="e.g. CoachPat" data-testid="pub-username" onChange={(e: { target: HTMLInputElement }) => setU(e.target.value.replace(/[^A-Za-z0-9_]/g, ''))} />
       </Field>
       <Field label="Display name">
         <input className="inp" value={name} maxLength={40} placeholder="Patrick" data-testid="pub-name" onChange={(e: { target: HTMLInputElement }) => setName(e.target.value)} />

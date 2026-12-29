@@ -747,7 +747,7 @@ try {
     await cp.route(`${SB}/rest/v1/**`, (route) => {
       const u = route.request().url();
       if (u.includes('/leaderboard')) return route.fulfill({ json: board });
-      if (u.includes('/public_profiles')) return route.fulfill({ json: u.includes('coachpat') ? [prof] : [] });
+      if (u.includes('/public_profiles')) return route.fulfill({ json: /handle=eq\.coachpat/.test(u) ? [prof] : [] });
       if (u.includes('/public_workouts')) return route.fulfill({ json: wk });
       return route.fulfill({ json: [] });
     });
@@ -774,7 +774,7 @@ try {
       if (u.includes('/public_profiles')) {
         if (m === 'POST') { posted = JSON.parse(r.postData()); mine = [{ ...posted }]; return route.fulfill({ status: 201, body: '' }); }
         if (m === 'PATCH') return route.fulfill({ status: 204, body: '' });
-        return route.fulfill({ json: u.includes('username=eq.') ? [] : mine });
+        return route.fulfill({ json: u.includes('handle=eq.') ? [] : mine });
       }
       if (u.includes('/public_workouts')) {
         if (m === 'POST') { workoutsPosted = JSON.parse(r.postData()); return route.fulfill({ status: 201, body: '' }); }
@@ -793,9 +793,9 @@ try {
     await pa.reload(); await pa.waitForSelector('[data-testid=page-today]');
     await tab(pa, 'plan'); await pa.click('text=Public profile'); await pa.waitForSelector('[data-testid=public-profile]');
     await pa.fill('[data-testid=pub-username]', 'Coach Pat!');
-    check('Username is cleaned to lowercase letters/numbers/_', (await pa.inputValue('[data-testid=pub-username]')) === 'coachpat');
+    check('Username keeps capitals, drops spaces and symbols', (await pa.inputValue('[data-testid=pub-username]')) === 'CoachPat');
     await pa.click('[data-testid=pub-enable]'); await pa.waitForSelector('[data-testid=pub-copy]', { timeout: 5000 }).catch(() => {});
-    check('Making the profile public saves username, PRs and streak', posted?.username === 'coachpat' && posted?.enabled === true && posted?.prs?.[0]?.weight === 185 && posted?.prs?.[0]?.reps === 10 && posted?.streak >= 1, JSON.stringify(posted)?.slice(0, 160));
+    check('Making the profile public saves username, PRs and streak', posted?.username === 'CoachPat' && posted?.enabled === true && posted?.prs?.[0]?.weight === 185 && posted?.prs?.[0]?.reps === 10 && posted?.streak >= 1, JSON.stringify(posted)?.slice(0, 160));
     check('Published workouts carry reps but no weights, food or body weight', Array.isArray(workoutsPosted) && workoutsPosted[0]?.exercises?.[0]?.sets?.join() === '10,8' && !/weight|kcal|protein/i.test(JSON.stringify(workoutsPosted)), JSON.stringify(workoutsPosted)?.slice(0, 160));
     check('Copy-link button shows once public', await pa.locator('[data-testid=pub-copy]').count() === 1);
     await ca.close();
