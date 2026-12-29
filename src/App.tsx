@@ -1,5 +1,6 @@
 import { Masthead } from './ui/Studio';
 import { useEffect, useRef } from 'react';
+import { publicOn, publishWorkouts } from './lib/social';
 import { AppCtx, useAppState, useApp, useToasts } from './store';
 import type { AppData } from './lib/types';
 import { Icon, Btn, cx } from './ui/kit';
@@ -114,7 +115,20 @@ export function App({ initial }: { initial: AppData }) {
         </main>
         <div className="dock"><RestBar /><ResumePill />{!ctx.modal && <Toasts />}</div>
         <Modal />
+        <PublicSync />
       </div>
     </AppCtx.Provider>
   );
+}
+
+/** Keeps the public copy of workouts current when the profile is public (a few seconds after workouts change). */
+function PublicSync() {
+  const c = useApp();
+  const key = `${c.data.sessions.map((s) => `${s.id}:${s.status}:${s.updatedAt ?? 0}`).join('|')}#${c.data.sets.length}#${c.today}`;
+  useEffect(() => {
+    if (!c.sync.session || !publicOn()) return;
+    const t = setTimeout(() => { publishWorkouts(c.latest(), c.today).catch(() => { /* retried on the next change */ }); }, 4000);
+    return () => clearTimeout(t);
+  }, [key, !!c.sync.session]);
+  return null;
 }

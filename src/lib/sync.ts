@@ -70,7 +70,7 @@ export async function sendPasswordReset(email: string): Promise<void> {
   await authCall('recover', { email });
 }
 
-async function validToken(): Promise<Session> {
+export async function validToken(): Promise<Session> {
   const s = getSession();
   if (!s) throw new AuthError('Signed out');
   if (s.expires_at - Date.now() > 60_000) return s;

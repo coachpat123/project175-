@@ -732,6 +732,75 @@ try {
     await ce.close();
   }
 
+  /* ---------- 8h3. Leaderboard + public profiles (server mocked) ---------- */
+  {
+    const SB = 'https://pmlpozxleuphfjrjcdjd.supabase.co';
+    const board = [
+      { username: 'coachpat', display_name: 'Patrick', avatar_url: null, week_workouts: 4, streak: 9, last_workout: TODAY },
+      { username: 'nour', display_name: 'Nour', avatar_url: null, week_workouts: 5, streak: 3, last_workout: TODAY },
+    ];
+    const prof = { user_id: 'u-1', username: 'coachpat', display_name: 'Patrick', avatar_url: null, enabled: true, streak: 9, streak_as_of: TODAY,
+      prs: [{ name: 'Barbell squat', weight: 185, reps: 10, date: TODAY }, { name: 'Hanging knee raise', weight: null, reps: 15, date: TODAY }] };
+    const wk = [{ id: 's-1', date: TODAY, title: 'Legs, arms & abs', minutes: 62, sets: 20, reps: 240, exercises: [{ name: 'Barbell squat', sets: [10, 10, 10] }] }];
+    // public page, no account
+    const { ctx: cp, page: pp } = await newPage();
+    await cp.route(`${SB}/rest/v1/**`, (route) => {
+      const u = route.request().url();
+      if (u.includes('/leaderboard')) return route.fulfill({ json: board });
+      if (u.includes('/public_profiles')) return route.fulfill({ json: u.includes('coachpat') ? [prof] : [] });
+      if (u.includes('/public_workouts')) return route.fulfill({ json: wk });
+      return route.fulfill({ json: [] });
+    });
+    await pp.goto(`${URL}?board`); await pp.waitForSelector('[data-testid=leaderboard] li');
+    check('Public leaderboard opens without an account or onboarding', await pp.locator('[data-testid=onboarding]').count() === 0 && /Nour/.test(await text(pp, '[data-testid=leaderboard] li:first-child')));
+    await pp.click('[data-testid=board-streak]');
+    check('Leaderboard can rank by streak', /Patrick/.test(await text(pp, '[data-testid=leaderboard] li:first-child')));
+    await pp.click('[data-testid=board-coachpat]'); await pp.waitForSelector('[data-testid=profile-view]');
+    const pv = await text(pp, '[data-testid=profile-view]');
+    check('Public profile shows PRs, streak and workouts', /185 lb × 10/.test(pv) && /9\s*day streak/.test(pv) && /Legs, arms & abs/.test(pv));
+    await pp.click('[data-testid=profile-workout]');
+    check('Tapping a public workout shows exercises with reps', /Barbell squat\s*10, 10, 10 reps/.test(await text(pp, '[data-testid=profile-view]')));
+    await pp.goto(`${URL}?u=nobody`); await pp.waitForTimeout(400);
+    check('Unknown username says so', /No public profile/.test(await text(pp, '[data-testid=public-app]')));
+    check('Public pages: no errors', pp.errors.length === 0, pp.errors.join(' | '));
+    await cp.close();
+    // in-app: turn the profile on (signed in, server mocked)
+    const { ctx: ca, page: pa } = await newPage();
+    let posted = null, workoutsPosted = null, mine = [];
+    await ca.route(`${SB}/**`, async (route) => {
+      const r = route.request(), u = r.url(), m = r.method();
+      if (u.includes('/auth/v1/')) return route.fulfill({ json: {} });
+      if (u.includes('/rest/v1/records')) return route.fulfill({ json: [] });
+      if (u.includes('/public_profiles')) {
+        if (m === 'POST') { posted = JSON.parse(r.postData()); mine = [{ ...posted }]; return route.fulfill({ status: 201, body: '' }); }
+        if (m === 'PATCH') return route.fulfill({ status: 204, body: '' });
+        return route.fulfill({ json: u.includes('username=eq.') ? [] : mine });
+      }
+      if (u.includes('/public_workouts')) {
+        if (m === 'POST') { workoutsPosted = JSON.parse(r.postData()); return route.fulfill({ status: 201, body: '' }); }
+        return route.fulfill({ json: [] });
+      }
+      return route.fulfill({ json: [] });
+    });
+    await openApp(pa);
+    await pa.evaluate((today) => new Promise((res) => { const r = indexedDB.open('project175'); r.onsuccess = () => { const tx = r.result.transaction(['sessions', 'sets'], 'readwrite');
+      const now = Date.now();
+      tx.objectStore('sessions').put({ id: 's-pub', date: today, title: 'Test day', status: 'finished', startedAt: now - 36e5, finishedAt: now, updatedAt: now, exercises: [{ id: 'se-pub', exerciseId: 'ex-squat', sets: 2, repMin: 8, repMax: 10 }] });
+      tx.objectStore('sets').put({ id: 'x1', sessionId: 's-pub', sessionExerciseId: 'se-pub', exerciseId: 'ex-squat', index: 0, side: 'both', weight: 185, reps: 10, rir: 1, warmup: false, completedAt: now - 1800e3, updatedAt: now });
+      tx.objectStore('sets').put({ id: 'x2', sessionId: 's-pub', sessionExerciseId: 'se-pub', exerciseId: 'ex-squat', index: 1, side: 'both', weight: 185, reps: 8, rir: 1, warmup: false, completedAt: now - 1700e3, updatedAt: now });
+      tx.oncomplete = () => { r.result.close(); res(); }; }; }), TODAY);
+    await pa.evaluate(() => localStorage.setItem('p175.session', JSON.stringify({ access_token: 't', refresh_token: 'r', expires_at: Date.now() + 36e5, user: { id: 'u-me', email: 'me@x.test' } })));
+    await pa.reload(); await pa.waitForSelector('[data-testid=page-today]');
+    await tab(pa, 'plan'); await pa.click('text=Public profile'); await pa.waitForSelector('[data-testid=public-profile]');
+    await pa.fill('[data-testid=pub-username]', 'Coach Pat!');
+    check('Username is cleaned to lowercase letters/numbers/_', (await pa.inputValue('[data-testid=pub-username]')) === 'coachpat');
+    await pa.click('[data-testid=pub-enable]'); await pa.waitForSelector('[data-testid=pub-copy]', { timeout: 5000 }).catch(() => {});
+    check('Making the profile public saves username, PRs and streak', posted?.username === 'coachpat' && posted?.enabled === true && posted?.prs?.[0]?.weight === 185 && posted?.prs?.[0]?.reps === 10 && posted?.streak >= 1, JSON.stringify(posted)?.slice(0, 160));
+    check('Published workouts carry reps but no weights, food or body weight', Array.isArray(workoutsPosted) && workoutsPosted[0]?.exercises?.[0]?.sets?.join() === '10,8' && !/weight|kcal|protein/i.test(JSON.stringify(workoutsPosted)), JSON.stringify(workoutsPosted)?.slice(0, 160));
+    check('Copy-link button shows once public', await pa.locator('[data-testid=pub-copy]').count() === 1);
+    await ca.close();
+  }
+
   /* ---------- 8i. Upgrade keeps existing data and adds the plan ---------- */
   {
     const { ctx: cu, page: pu } = await newPage();

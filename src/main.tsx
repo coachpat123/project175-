@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { bootData } from './store';
+import { PublicApp } from './ui/Social';
 import './styles.css';
 import './studio.css';
 
@@ -31,7 +32,12 @@ const slow = setTimeout(() => {
   if (!el.childElementCount) showProblem('Still loading…', 'The database is busy. If another copy of the app is open (another tab, or an older version still in memory), close it — swipe it away in the app switcher — then reload.');
 }, 8000);
 
-bootData()
+const qs = new URLSearchParams(location.search);
+if (qs.has('u') || qs.has('board')) {
+  // Public profile / leaderboard pages: readable by anyone, no local data, no onboarding.
+  clearTimeout(slow);
+  root.render(<PublicApp initial={{ u: qs.get('u') ?? undefined }} />);
+} else bootData()
   .then((data) => { clearTimeout(slow); root.render(<App initial={data} />); })
   .catch((e: Error) => { clearTimeout(slow); showProblem('Storage unavailable', `${e?.message ?? e}\n\nPrivate browsing or blocked website data can prevent saving. Open the app normally and try again.`); });
 
