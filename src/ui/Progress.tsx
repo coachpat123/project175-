@@ -302,10 +302,10 @@ export function Progress() {
   const g = goalOn(c.data.goals, c.today);
   return (
     <div className="page" data-testid="page-progress">
+      <LeaderboardCard />
       <YearGrid />
       <Seg label="Range" value={r} onChange={setR} options={[{ v: '1', l: '1 wk' }, { v: '4', l: '4 wk' }, { v: '12', l: '12 wk' }, { v: 'all', l: 'All' }]} />
       <WeightSection start={start} />
-      <LeaderboardCard />
       <ReviewCard />
       <NutritionAnalytics start={start} />
       <DailySection start={start} />
