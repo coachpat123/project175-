@@ -714,6 +714,8 @@ try {
     const pv = await pe.locator('[data-testid=preview-ex]').count();
     const sesBefore = (await dump(pe)).sessions.filter((x) => x.status === 'active').length;
     check('Tapping the workout title previews the exercises without starting', pv >= 3 && sesBefore === 0 && /Goal/.test(await text(pe, '[data-testid=workout-preview]')), `${pv} exercises`);
+    await pe.click('[data-testid=preview-copy]'); await pe.waitForTimeout(200);
+    check('Preview has a Copy workout button that confirms', /workout copied|copy failed/i.test(await pe.locator('.toast').last().innerText().catch(() => '')));
     await pe.click('[data-testid=sheet-close]'); await pe.waitForTimeout(150);
     for (let i = 0; i < moved; i++) { await pe.click('[aria-label="Previous day"]'); await pe.waitForTimeout(80); }
     // log a meal at an earlier time

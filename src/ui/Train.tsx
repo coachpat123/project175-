@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useApp, uid, type Op } from '../store';
-import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, cx, Toggle, Scale, TextInput } from './kit';
+import { Btn, Card, Icon, IconBtn, Seg, Empty, Field, fmt, parseNum, str, cx, Toggle, Scale, TextInput, copyText } from './kit';
 import { addDays, fmtDate, weekStart, dayName, weekday, diffDays } from '../lib/dates';
 import { planFor, previousSets, progression, programOn, fmtW, sessionGoal, perSide, perSideText, approvalValid } from '../lib/calc';
 import { WorkoutExport } from './Today';
@@ -725,8 +725,21 @@ export function WorkoutPreview({ date }: { date: string }) {
   const { plan } = planFor(c.data.programs, c.data.overrides, date);
   const canStart = !activeSession(c) && plan.type !== 'rest' && !c.data.sessions.some((s) => s.date === date && s.status !== 'active');
   if (!plan.items.length) return <Empty>{plan.type === 'rest' ? 'Rest day — nothing planned.' : 'No exercises planned for this day.'}</Empty>;
+  const rows = plan.items.map((it) => {
+    const ex = c.data.exercises.find((e) => e.id === it.exerciseId);
+    const prev = previousSets(c.data.sessions, c.data.sets, it.exerciseId, null, addDays(date, -1));
+    const ok = approvalValid(ex?.approvedNext, prev, ex?.increment || 5, Date.now());
+    const goal = ex ? sessionGoal({ prev, repMin: it.repMin, repMax: it.repMax, refWeight: it.refWeight ?? null, increment: ex.increment || 5,
+      bodyweight: ex.loadType === 'bodyweight', flagged: false, approved: ok ? ex.approvedNext : null }) : null;
+    const plates = goal?.weight != null && ex ? perSide(ex.loadType, goal.weight) : null;
+    const goalText = goal ? `${goal.weight != null ? `${fmt(goal.weight, 2)} × ` : ''}${goal.reps}${goal.weight == null ? ' reps' : ''}` : '';
+    return { it, ex, prev, goal, plates, goalText };
+  });
+  const text = [`${plan.title} — ${fmtDate(date, { weekday: true })}`, ...rows.map(({ it, ex, goalText, plates }, n) =>
+    `${n + 1}. ${ex?.name ?? 'Exercise'} — ${it.sets}×${it.repMin}–${it.repMax}${goalText ? ` · goal ${goalText}${plates ? ` (${+plates.side.toFixed(2)}/side)` : ''}` : ''}`)].join('\n');
   return (
     <div data-testid="workout-preview">
+      <Btn small onClick={async () => { const ok = await copyText(text); c.toast({ text: ok ? 'Workout copied — paste it anywhere' : 'Copy failed', error: !ok }); }} testid="preview-copy"><Icon name="copy" size={18} /> Copy workout</Btn>
       <ol className="list preview-list">
         {plan.items.map((it, n) => {
           const ex = c.data.exercises.find((e) => e.id === it.exerciseId);
