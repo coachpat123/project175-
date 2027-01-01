@@ -555,3 +555,9 @@ test('stale approved weights are ignored', async () => {
   assert.equal(approvalValid({ weight: 37.5, reps: null, approvedAt: at }, [set(35, 15, 2000)], 2.5, start), false, 'a later session replaced it');
   assert.equal(approvalValid({ weight: 37.5, reps: null, approvedAt: 6000 }, [set(35, 15)], 2.5, start), false, 'approved during this session');
 });
+
+test('plate-loaded machines split the total per side', async () => {
+  const { perSide, plateKind } = await import('../src/lib/calc');
+  assert.deepEqual(perSide(plateKind({ loadType: 'machine', plateLoaded: true }), 165), { side: 82.5, plates: [45, 35, 2.5] });
+  assert.equal(perSide(plateKind({ loadType: 'machine' }), 165), null);
+});

@@ -75,6 +75,8 @@ export interface Exercise {
   seat: string;
   howTo: HowTo;
   approvedNext: { weight: number; reps: number | null; approvedAt: number } | null;
+  /** Machine loaded with plates (e.g. Hammer Strength): weight is the total on both sides, shown per side. */
+  plateLoaded?: boolean;
   archived: boolean;
   createdAt: number;
   updatedAt: number;

@@ -146,6 +146,7 @@ export function perSide(loadType: string, w: number | null | undefined): { side:
   for (const p of [45, 35, 25, 10, 5, 2.5]) while (left >= p - 1e-9) { plates.push(p); left -= p; }
   return { side, plates };
 }
+export const plateKind = (ex: { loadType: string; plateLoaded?: boolean }) => (ex.loadType === 'machine' && ex.plateLoaded ? 'plates' : ex.loadType);
 export const perSideText = (ps: { side: number; plates: number[] }) => `${+ps.side.toFixed(2)}/side: ${ps.plates.join('+')}`;
 
 /** An approved "next time" weight only counts if it is exactly one step up from the heaviest working set of the

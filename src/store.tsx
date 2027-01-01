@@ -367,6 +367,13 @@ export async function bootData(): Promise<AppData> {
     }
     await write(ops); data = await loadAll();
   }
+  // Jan 1: his machine chest press is plate-loaded — show plates per side.
+  if (!data.meta.some((m) => m.key === 'platePress0101')) {
+    const ops: Op[] = [{ store: 'meta', put: { key: 'platePress0101', value: Date.now() } }];
+    const ex = data.exercises.find((e) => e.id === 'ex-machine-press');
+    if (isPatrick(data) && ex && ex.plateLoaded == null) ops.push({ store: 'exercises', put: { ...ex, plateLoaded: true, updatedAt: Date.now() } });
+    await write(ops); data = await loadAll();
+  }
   return data;
 }
 
